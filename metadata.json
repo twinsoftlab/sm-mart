@@ -1,6 +1,0 @@
-{
-  "name": "SM MART",
-  "description": "SM MART — Your Daily Needs, Delivered Fresh. Online grocery supermarket for Haroonabad, Pakistan with weight-based pricing, FEFO inventory, order picking, and local delivery.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
