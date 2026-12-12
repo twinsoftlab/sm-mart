@@ -1,0 +1,520 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  AuthedRequest,
+  checkLoginRateLimit,
+  clearLoginRateLimit,
+  clearSessionCookie,
+  getClientIp,
+  hashPassword,
+  recordFailedLogin,
+  setSessionCookie,
+  signToken,
+  timingSafeCompareText,
+  verifyPassword,
+  writeAuditLog,
+} from '../security.ts';
+import {
+  createUser,
+  findStaffByEmailWithPasscode,
+  findUserByEmail,
+  findUserByFirebaseUid,
+  findUserById,
+  getClaimedAdminHash,
+  getOrCreateLoyaltyAccount,
+  setClaimedAdminHash,
+} from '../repositories/userRepo.ts';
+import { StaffRole } from '../../lib/types.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+let firebaseCertCache: { certs: Record<string, string>; expiresAt: number } | null = null;
+const FIREBASE_PROJECT_ID = (() => {
+  try {
+    const raw = fs.readFileSync(path.resolve(__dirname, '../../../firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: string };
+    return parsed.projectId || 'gen-lang-client-0570314017';
+  } catch {
+    return 'gen-lang-client-0570314017';
+  }
+})();
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  if (firebaseCertCache && firebaseCertCache.expiresAt > Date.now()) {
+    return firebaseCertCache.certs;
+  }
+  const resp = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+  );
+  if (!resp.ok) {
+    throw new Error('Failed to fetch Firebase public certificates.');
+  }
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  const certs = (await resp.json()) as Record<string, string>;
+  firebaseCertCache = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<{
+  sub: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+}> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3) {
+    throw new Error('Malformed Firebase ID token.');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
+    alg?: string;
+    kid?: string;
+  };
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new Error('Unsupported Firebase token header.');
+  }
+  const certs = await getFirebasePublicCerts();
+  const certPem = certs[header.kid];
+  if (!certPem) {
+    throw new Error('Unknown Firebase signing key.');
+  }
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const isValid = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+  if (!isValid) {
+    throw new Error('Invalid Firebase ID token signature.');
+  }
+
+  const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+  };
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    payload.aud !== FIREBASE_PROJECT_ID ||
+    payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}` ||
+    !payload.sub ||
+    typeof payload.exp !== 'number' ||
+    payload.exp <= nowSec ||
+    typeof payload.iat !== 'number' ||
+    payload.iat > nowSec + 300
+  ) {
+    throw new Error('Firebase token claims expired or invalid.');
+  }
+  return {
+    sub: payload.sub,
+    email: (payload.email || '').toLowerCase(),
+    name: payload.name || payload.email || 'SM MART Customer',
+    emailVerified: Boolean(payload.email_verified),
+  };
+}
+
+export function createAuthRouter(): Router {
+  const router = Router();
+
+  router.get('/me', async (req: AuthedRequest, res, next) => {
+    try {
+      if (!req.session) {
+        return res.json({ user: null });
+      }
+      const user = await findUserById(req.session.userId);
+      const loyalty =
+        req.session.role === 'customer'
+          ? await getOrCreateLoyaltyAccount(req.session.userId)
+          : null;
+      return res.json({
+        user: {
+          id: req.session.userId,
+          name: user?.name || req.session.name,
+          email: user?.email || req.session.email,
+          whatsapp: user?.whatsapp || '',
+          role: req.session.role,
+          isFirebaseUser: user?.authProvider === 'google',
+        },
+        loyalty,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/logout', (req, res) => {
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  router.get('/admin/status', async (_req, res, next) => {
+    try {
+      const envPasscodeSet = Boolean(
+        process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
+      );
+      const claimed = await getClaimedAdminHash();
+      res.json({
+        requiresInitialClaim: !envPasscodeSet && !claimed,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/admin/setup', async (req, res, next) => {
+    try {
+      const envPasscodeSet = Boolean(
+        process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
+      );
+      const claimed = await getClaimedAdminHash();
+      if (envPasscodeSet || claimed) {
+        return res.status(409).json({ error: 'Admin access is already configured.' });
+      }
+      const schema = z.object({
+        passcode: z.string().trim().min(6, 'Admin passcode must be at least 6 characters.').max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Admin passcode must be at least 6 characters.',
+        });
+      }
+      const { hash, salt } = hashPassword(parsed.data.passcode);
+      await setClaimedAdminHash(hash, salt);
+
+      const token = signToken({
+        userId: 'admin_owner',
+        email: 'ranamuhammadhamid8@gmail.com',
+        name: 'SM MART Admin',
+        role: 'super_admin',
+      });
+      setSessionCookie(req, res, token);
+      await writeAuditLog({
+        actorId: 'admin_owner',
+        actorEmail: 'ranamuhammadhamid8@gmail.com',
+        actorRole: 'super_admin',
+        action: 'admin_initial_setup',
+        entityType: 'admin_config',
+        ipAddress: getClientIp(req),
+      });
+
+      res.json({
+        token,
+        user: {
+          id: 'admin_owner',
+          name: 'SM MART Admin',
+          email: 'ranamuhammadhamid8@gmail.com',
+          role: 'super_admin',
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/admin/login', async (req, res, next) => {
+    try {
+      const ip = getClientIp(req);
+      const rateKey = `admin_login:${ip}`;
+      const rateCheck = await checkLoginRateLimit(rateKey);
+      if (!rateCheck.allowed) {
+        return res.status(429).json({
+          error: `Too many failed login attempts. Try again in ${Math.ceil(
+            (rateCheck.retryAfterSeconds || 900) / 60
+          )} minute(s).`,
+        });
+      }
+
+      const schema = z.object({
+        passcode: z.string().trim().min(1).max(128),
+        email: z.string().trim().email().max(180).optional().or(z.literal('')),
+        role: z
+          .enum(['super_admin', 'store_manager', 'inventory_clerk', 'picker_packer', 'rider'])
+          .optional()
+          .default('super_admin'),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid admin login request.' });
+      }
+      const passcode = parsed.data.passcode;
+      const requestedEmail = parsed.data.email?.trim().toLowerCase();
+      let safeRole: StaffRole = parsed.data.role;
+      let staffId = `staff_${safeRole}`;
+      let staffName = safeRole === 'rider' ? 'Haroonabad Rider' : 'SM MART Admin';
+      let staffEmail = 'ranamuhammadhamid8@gmail.com';
+
+      const matchedStaff = requestedEmail
+        ? await findStaffByEmailWithPasscode(requestedEmail)
+        : null;
+
+      if (matchedStaff && matchedStaff.passcode_hash && matchedStaff.passcode_salt) {
+        if (verifyPassword(passcode, matchedStaff.passcode_hash, matchedStaff.passcode_salt)) {
+          await clearLoginRateLimit(rateKey);
+          const token = signToken({
+            userId: matchedStaff.id,
+            email: matchedStaff.email,
+            name: matchedStaff.name,
+            role: matchedStaff.role,
+          });
+          setSessionCookie(req, res, token);
+          await writeAuditLog({
+            actorId: matchedStaff.id,
+            actorEmail: matchedStaff.email,
+            actorRole: matchedStaff.role,
+            action: 'staff_login',
+            entityType: 'staff',
+            entityId: matchedStaff.id,
+            ipAddress: ip,
+          });
+          return res.json({
+            token,
+            user: {
+              id: matchedStaff.id,
+              name: matchedStaff.name,
+              email: matchedStaff.email,
+              role: matchedStaff.role,
+            },
+          });
+        }
+      }
+
+      const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+      const claimed = await getClaimedAdminHash();
+
+      if (envPasscode) {
+        if (!timingSafeCompareText(passcode, envPasscode)) {
+          await recordFailedLogin(rateKey);
+          return res.status(401).json({ error: 'Invalid admin passcode.' });
+        }
+      } else if (claimed) {
+        if (!verifyPassword(passcode, claimed.hash, claimed.salt)) {
+          await recordFailedLogin(rateKey);
+          return res.status(401).json({ error: 'Invalid admin passcode.' });
+        }
+      } else {
+        return res.status(400).json({ error: 'Please complete first-time admin setup first.' });
+      }
+
+      if (matchedStaff) {
+        safeRole = matchedStaff.role;
+        staffId = matchedStaff.id;
+        staffName = matchedStaff.name;
+        staffEmail = matchedStaff.email;
+      }
+
+      await clearLoginRateLimit(rateKey);
+      const token = signToken({
+        userId: staffId,
+        email: staffEmail,
+        name: staffName,
+        role: safeRole,
+      });
+      setSessionCookie(req, res, token);
+      await writeAuditLog({
+        actorId: staffId,
+        actorEmail: staffEmail,
+        actorRole: safeRole,
+        action: 'admin_login',
+        entityType: 'staff',
+        entityId: staffId,
+        ipAddress: ip,
+      });
+
+      res.json({
+        token,
+        user: {
+          id: staffId,
+          name: staffName,
+          email: staffEmail,
+          role: safeRole,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/register', async (req, res, next) => {
+    try {
+      const schema = z.object({
+        name: z.string().trim().min(2).max(120),
+        email: z.string().trim().email().max(180),
+        whatsapp: z.string().trim().min(7).max(30),
+        password: z.string().min(6).max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Please complete all registration fields validly.' });
+      }
+      const emailLower = parsed.data.email.toLowerCase();
+      const existing = await findUserByEmail(emailLower);
+      if (existing) {
+        return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
+      const { hash, salt } = hashPassword(parsed.data.password);
+      const user = await createUser({
+        id: `cust_${crypto.randomUUID().slice(0, 8)}`,
+        name: parsed.data.name,
+        email: emailLower,
+        whatsapp: parsed.data.whatsapp,
+        passwordHash: hash,
+        salt,
+        role: 'customer',
+        authProvider: 'local',
+      });
+      const loyalty = await getOrCreateLoyaltyAccount(user.id);
+      const token = signToken({
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role: 'customer',
+      });
+      setSessionCookie(req, res, token);
+      res.json({
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          whatsapp: user.whatsapp,
+          role: 'customer',
+        },
+        loyalty,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/login', async (req, res, next) => {
+    try {
+      const ip = getClientIp(req);
+      const schema = z.object({
+        email: z.string().trim().email().max(180),
+        password: z.string().min(1).max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Enter a valid email and password.' });
+      }
+      const emailLower = parsed.data.email.toLowerCase();
+      const rateKey = `cust_login:${ip}:${emailLower}`;
+      const rateCheck = await checkLoginRateLimit(rateKey);
+      if (!rateCheck.allowed) {
+        return res.status(429).json({
+          error: `Too many failed login attempts. Try again in ${Math.ceil(
+            (rateCheck.retryAfterSeconds || 900) / 60
+          )} minute(s).`,
+        });
+      }
+
+      const user = await findUserByEmail(emailLower);
+      if (!user || !verifyPassword(parsed.data.password, user.passwordHash, user.salt)) {
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Invalid email or password.' });
+      }
+
+      await clearLoginRateLimit(rateKey);
+      const token = signToken({
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+      });
+      setSessionCookie(req, res, token);
+      res.json({
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          whatsapp: user.whatsapp,
+          role: user.role,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/firebase-session', async (req, res, next) => {
+    const idToken = String(req.body?.idToken || '').trim();
+    if (!idToken) {
+      return res.status(400).json({ error: 'Firebase ID token is required.' });
+    }
+    try {
+      const claims = await verifyFirebaseIdToken(idToken);
+      const isAdminEmail =
+        claims.email === 'ranamuhammadhamid8@gmail.com' && claims.emailVerified;
+      const role: 'customer' | StaffRole = isAdminEmail ? 'super_admin' : 'customer';
+
+      let user = await findUserByFirebaseUid(claims.sub);
+      if (!user && claims.email) {
+        user = await findUserByEmail(claims.email);
+      }
+      if (!user) {
+        user = await createUser({
+          id: claims.sub,
+          name: claims.name,
+          email: claims.email || `${claims.sub}@google.local`,
+          role,
+          authProvider: 'google',
+          firebaseUid: claims.sub,
+        });
+      }
+
+      const loyalty = await getOrCreateLoyaltyAccount(user.id);
+      const token = signToken({
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role,
+      });
+      setSessionCookie(req, res, token);
+      res.json({
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          whatsapp: user.whatsapp,
+          role,
+          isFirebaseUser: true,
+        },
+        loyalty,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('Firebase')) {
+        return res.status(401).json({ error: 'Unable to verify Google Sign-In session.' });
+      }
+      next(err);
+    }
+  });
+
+  router.post('/forgot-password', (req, res) => {
+    const schema = z.object({
+      email: z.string().trim().email('Enter a valid email address.').max(180),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    res.json({
+      ok: true,
+      message:
+        'If an account exists for that email, contact SM MART support on WhatsApp (0334-8472472) or sign in with Google to recover access.',
+    });
+  });
+
+  return router;
+}
