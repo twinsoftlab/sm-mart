@@ -227,6 +227,18 @@ export function ProductDetailPage({ slug, onNavigate }: ProductDetailPageProps) 
               className="w-full h-full"
             />
           </div>
+          {product.videos && product.videos.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Product Videos</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {product.videos.map((videoUrl, idx) => (
+                  <video key={videoUrl} src={videoUrl} controls playsInline preload="metadata"
+                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-black"
+                    aria-label={`${product.name} product video ${idx + 1}`} />
+                ))}
+              </div>
+            </div>
+          )}
           {product.images.length > 1 && (
             <div className="flex flex-wrap gap-2.5">
               {product.images.map((imgUrl, idx) => {
