@@ -77,6 +77,7 @@ export interface Product {
   sku: string;
   barcode: string;
   images: string[];
+  videos?: string[];
   description: string;
   categoryId: string;
   subcategoryId?: string;
