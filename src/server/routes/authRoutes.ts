@@ -286,6 +286,71 @@ export function createAuthRouter(): Router {
     }
   });
 
+  type StoreOwnerConfig = { username: string; name: string; hash: string; salt: string; active: boolean };
+
+  async function getStoreOwnerConfig(): Promise<StoreOwnerConfig | null> {
+    const result = await dbQuery<{ value: StoreOwnerConfig }>(
+      "SELECT value FROM admin_config WHERE key = 'store_owner' LIMIT 1"
+    );
+    return result.rows[0]?.value || null;
+  }
+
+  router.get('/store/status', async (_req, res, next) => {
+    try {
+      const owner = await getStoreOwnerConfig();
+      res.json({ requiresInitialSetup: !owner, username: owner?.username || 'storeowner' });
+    } catch (err) { next(err); }
+  });
+
+  // Only the authenticated Twinsoftlab platform owner can provision the Store Owner account.
+  router.post('/store/setup', async (req: AuthedRequest, res, next) => {
+    try {
+      if (!req.session || req.session.role !== 'super_admin' || req.session.userId !== 'twinsoftlab_platform_owner') {
+        return res.status(403).json({ error: 'Sign in to the Twinsoftlab Platform Admin portal first to create the Store Owner account.' });
+      }
+      const schema = z.object({
+        username: z.string().trim().min(4).max(32).regex(/^[a-zA-Z0-9._-]+$/),
+        passcode: z.string().min(10).max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter a valid username and password (10 characters minimum).' });
+      const existing = await getStoreOwnerConfig();
+      if (existing) return res.status(409).json({ error: 'Store Owner account is already configured. Ask the platform owner to reset it.' });
+      const { hash, salt } = hashPassword(parsed.data.passcode);
+      const owner: StoreOwnerConfig = { username: parsed.data.username.toLowerCase(), name: 'SM MART Store Owner', hash, salt, active: true };
+      await dbQuery(
+        "INSERT INTO admin_config (key, value, updated_at) VALUES ('store_owner', $1::jsonb, NOW()) ON CONFLICT (key) DO NOTHING",
+        [JSON.stringify(owner)]
+      );
+      const saved = await getStoreOwnerConfig();
+      if (!saved) return res.status(500).json({ error: 'Store Owner account could not be saved.' });
+      await writeAuditLog({ actorId: req.session.userId, actorEmail: req.session.email, actorRole: 'super_admin', action: 'store_owner_initial_setup', entityType: 'store_owner', entityId: saved.username, ipAddress: getClientIp(req) });
+      return res.json({ ok: true, username: saved.username });
+    } catch (err) { next(err); }
+  });
+
+  router.post('/store/login', async (req, res, next) => {
+    try {
+      const ip = getClientIp(req);
+      const rateKey = `store_owner_login:${ip}`;
+      const rateCheck = await checkLoginRateLimit(rateKey);
+      if (!rateCheck.allowed) return res.status(429).json({ error: `Too many failed attempts. Try again in ${Math.ceil((rateCheck.retryAfterSeconds || 900) / 60)} minute(s).` });
+      const schema = z.object({ username: z.string().trim().min(1).max(32), passcode: z.string().min(1).max(128) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Enter your Store Owner username and password.' });
+      const owner = await getStoreOwnerConfig();
+      if (!owner || !owner.active || parsed.data.username.toLowerCase() !== owner.username || !verifyPassword(parsed.data.passcode, owner.hash, owner.salt)) {
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Invalid Store Owner username or password.' });
+      }
+      await clearLoginRateLimit(rateKey);
+      const token = signToken({ userId: 'smmart_store_owner', email: '', name: owner.name, role: 'store_manager' });
+      setSessionCookie(req, res, token);
+      await writeAuditLog({ actorId: 'smmart_store_owner', actorRole: 'store_manager', action: 'store_owner_login', entityType: 'store_owner', entityId: owner.username, ipAddress: ip });
+      return res.json({ token, user: { id: 'smmart_store_owner', name: owner.name, email: '', role: 'store_manager' } });
+    } catch (err) { next(err); }
+  });
+
   router.get('/admin/status', async (_req, res, next) => {
     try {
       const envPasscodeSet = Boolean(
