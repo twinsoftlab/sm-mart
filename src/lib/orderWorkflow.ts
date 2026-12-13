@@ -1,4 +1,4 @@
-import { Order, OrderStatus } from './types';
+import { Order, OrderStatus } from './types.js';
 
 export type OrderFilterTab =
   | 'all'
