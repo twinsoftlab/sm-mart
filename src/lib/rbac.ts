@@ -4,7 +4,7 @@ import {
   RolePermissionSet,
   RolePermissionsMap,
   StaffRole,
-} from './types';
+} from './types.js';
 
 export const RBAC_MODULES: { id: RbacModuleId; label: string; description: string }[] = [
   { id: 'dashboard', label: 'Dashboard', description: 'Store KPIs, sales metrics, and ops strategist' },
