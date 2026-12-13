@@ -126,7 +126,10 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const [aiAnswer, setAiAnswer] = React.useState<string | null>(null);
   const [aiError, setAiError] = React.useState<string | null>(null);
 
-  const isStaffAuthed = Boolean(authToken && sessionUser && sessionUser.role !== 'customer');
+  const isStaffAuthed = Boolean(
+    authToken && sessionUser &&
+    (loginMode === 'platform' ? sessionUser.role === 'super_admin' : sessionUser.role !== 'customer' && sessionUser.role !== 'super_admin')
+  );
 
   const visibleSidebarItems = React.useMemo(
     () =>
@@ -250,11 +253,11 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                 Private Operations Access
               </p>
               <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                {requiresClaim ? 'Claim SM MART Admin Access' : 'Twinsoftlab Platform Admin Portal'}
+                {requiresClaim ? (loginMode === 'platform' ? 'Set Up Twinsoftlab Platform Admin' : 'SM MART Store Admin Login') : (loginMode === 'platform' ? 'Twinsoftlab Platform Admin Portal' : 'SM MART Store Admin Portal')}
               </h1>
               <p className="text-xs text-zinc-500 mt-0.5">
                 {requiresClaim
-                  ? 'First-time setup: create a secure admin passcode (min. 6 characters).'
+                  ? (loginMode === 'platform' ? 'Verify the existing administrator once, then create a separate platform passcode (minimum 10 characters).' : 'First-time store setup is not available here. Use your registered staff account.')
                   : 'Authorized platform-owner sign-in only.'}
               </p>
             </div>
