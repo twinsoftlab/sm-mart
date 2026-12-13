@@ -13,7 +13,7 @@ import {
   SM_MART_INFO,
   StaffMember,
   StoreSettings,
-} from './types';
+} from './types.js';
 
 const NOW = '2026-12-05T10:00:00.000Z';
 
