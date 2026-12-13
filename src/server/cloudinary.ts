@@ -1,7 +1,10 @@
 import { v2 as cloudinary } from 'cloudinary';
 
-export const CLOUDINARY_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const CLOUDINARY_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB images
+export const CLOUDINARY_MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB videos
 export const CLOUDINARY_ALLOWED_FORMATS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] as const;
+export const CLOUDINARY_ALLOWED_VIDEO_FORMATS = ['mp4', 'mov', 'webm'] as const;
+export type CloudinaryResourceType = 'image' | 'video';
 
 export type MediaEntityType = 'product' | 'category' | 'banner' | 'promo';
 
@@ -29,7 +32,7 @@ function configureCloudinary() {
   });
 }
 
-export function generateSignedUploadParams(entityType: MediaEntityType, entityId?: string) {
+export function generateSignedUploadParams(entityType: MediaEntityType, entityId?: string, resourceType: CloudinaryResourceType = 'image') {
   if (!isCloudinaryConfigured()) {
     throw new Error(
       'Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.'
@@ -42,10 +45,11 @@ export function generateSignedUploadParams(entityType: MediaEntityType, entityId
   const safeEntityId = entityId ? entityId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) : '';
   const publicIdPrefix = safeEntityId ? `${safeEntityId}_` : '';
 
+  const allowedFormats = resourceType === 'video' ? CLOUDINARY_ALLOWED_VIDEO_FORMATS : CLOUDINARY_ALLOWED_FORMATS;
   const paramsToSign: Record<string, string | number> = {
     timestamp,
     folder,
-    allowed_formats: CLOUDINARY_ALLOWED_FORMATS.join(','),
+    allowed_formats: allowedFormats.join(','),
   };
 
   if (publicIdPrefix) {
@@ -64,15 +68,16 @@ export function generateSignedUploadParams(entityType: MediaEntityType, entityId
     signature,
     folder,
     publicIdPrefix: publicIdPrefix || undefined,
-    allowedFormats: [...CLOUDINARY_ALLOWED_FORMATS],
-    maxFileSizeBytes: CLOUDINARY_MAX_FILE_BYTES,
+    allowedFormats: [...allowedFormats],
+    maxFileSizeBytes: resourceType === 'video' ? CLOUDINARY_MAX_VIDEO_BYTES : CLOUDINARY_MAX_FILE_BYTES,
+    resourceType,
     uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(
       process.env.CLOUDINARY_CLOUD_NAME!.trim()
-    )}/image/upload`,
+    )}/${resourceType}/upload`,
   };
 }
 
-export async function deleteCloudinaryAsset(publicId: string): Promise<{
+export async function deleteCloudinaryAsset(publicId: string, resourceType: CloudinaryResourceType = 'image'): Promise<{
   deleted: boolean;
   result?: string;
 }> {
@@ -85,7 +90,7 @@ export async function deleteCloudinaryAsset(publicId: string): Promise<{
   }
   configureCloudinary();
   const res = await cloudinary.uploader.destroy(publicId, {
-    resource_type: 'image',
+    resource_type: resourceType,
     invalidate: true,
   });
   return {
@@ -94,12 +99,12 @@ export async function deleteCloudinaryAsset(publicId: string): Promise<{
   };
 }
 
-export function extractCloudinaryPublicId(url: string): string | null {
+export function extractCloudinaryPublicId(url: string, resourceType: CloudinaryResourceType = 'image'): string | null {
   try {
     const parsed = new URL(url);
     if (!parsed.hostname.endsWith('cloudinary.com')) return null;
     // Pattern: /<cloud>/image/upload/(v1234/)?(<public_id>).<ext>
-    const match = parsed.pathname.match(/\/image\/upload\/(?:v\d+\/)?(.+?)\.[a-zA-Z0-9]+$/);
+    const match = parsed.pathname.match(new RegExp('\\/' + resourceType + '\\/upload\\/(?:v\\d+\\/)?(.+?)\\.[a-zA-Z0-9]+$'));
     if (!match || !match[1]) return null;
     const candidate = decodeURIComponent(match[1]);
     return candidate.startsWith('sm-mart/') ? candidate : null;
