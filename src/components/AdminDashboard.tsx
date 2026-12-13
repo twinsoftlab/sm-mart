@@ -113,7 +113,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const [requiresClaim, setRequiresClaim] = React.useState<boolean | null>(null);
   const [passcode, setPasscode] = React.useState('');
   const [confirmPasscode, setConfirmPasscode] = React.useState('');
-  const [staffLoginEmail, setStaffLoginEmail] = React.useState(loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'storeowner');
+  const [staffLoginEmail, setStaffLoginEmail] = React.useState(initialLoginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'storeowner');
   const [bootstrapPasscode, setBootstrapPasscode] = React.useState('');
   const [selectedRole, setSelectedRole] = React.useState<StaffRole>(initialLoginMode === 'platform' ? 'super_admin' : 'store_manager');
   const loginMode = initialLoginMode;
