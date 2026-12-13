@@ -253,12 +253,12 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                 Private Operations Access
               </p>
               <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                {requiresClaim ? (loginMode === 'platform' ? 'Set Up Twinsoftlab Platform Admin' : 'SM MART Store Admin Login') : (loginMode === 'platform' ? 'Twinsoftlab Platform Admin Portal' : 'SM MART Store Admin Portal')}
+                {requiresClaim ? (loginMode === 'platform' ? 'Set Up Twinsoftlab Platform Admin' : 'SM MART Store Owner Login') : (loginMode === 'platform' ? 'Twinsoftlab Platform Admin Portal' : 'SM MART Store Owner Portal')}
               </h1>
               <p className="text-xs text-zinc-500 mt-0.5">
                 {requiresClaim
-                  ? (loginMode === 'platform' ? 'Verify the existing administrator once, then create a separate platform passcode (minimum 10 characters).' : 'First-time store setup is not available here. Use your registered staff account.')
-                  : 'Authorized platform-owner sign-in only.'}
+                  ? (loginMode === 'platform' ? 'Verify the existing administrator once, then create a separate platform passcode (minimum 10 characters).' : 'Store Owner account is provisioned securely by Twinsoftlab.')
+                  : 'Authorized account sign-in only.'}
               </p>
             </div>
           </div>
@@ -277,7 +277,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
 
                 <div>
                   <label htmlFor="admin-staff-email" className="block text-xs font-semibold mb-1">
-                    {loginMode === 'platform' ? 'Platform Admin Email' : 'Registered Store Staff Email'}
+                    {loginMode === 'platform' ? 'Platform Admin Email' : 'Store Owner Username'}
                   </label>
                   <input
                     id="admin-staff-email"
@@ -285,7 +285,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                     value={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : staffLoginEmail}
                     onChange={(e) => setStaffLoginEmail(e.target.value)}
                     readOnly={loginMode === 'platform'}
-                    placeholder={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'Your registered staff email'}
+                    placeholder={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'Enter store owner username'}
                     required
                     className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
                   />
@@ -295,7 +295,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
 
             <div>
               <label htmlFor="admin-passcode" className="block text-xs font-semibold mb-1">
-                {requiresClaim ? 'New Platform Admin Passcode *' : loginMode === 'platform' ? 'Platform Admin Passcode *' : 'Personal Staff Passcode *'}
+                {requiresClaim ? 'New Platform Admin Passcode *' : loginMode === 'platform' ? 'Platform Admin Passcode *' : 'Store Owner Password *'}
               </label>
               <input
                 id="admin-passcode"
@@ -340,7 +340,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                 ? 'Authenticating...'
                 : requiresClaim
                   ? 'Set Admin Passcode & Enter Dashboard'
-                  : 'Sign In to Platform'}
+                  : 'Sign In'}
             </button>
           </form>
 
