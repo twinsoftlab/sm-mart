@@ -91,7 +91,7 @@ export function createUploadRouter(): Router {
         return res.status(400).json({ error: 'Invalid media metadata payload.' });
       }
       const d = parsed.data;
-      if (!d.publicId.startsWith('sm-mart/') || !d.publicId.startsWith(d.folder.replace(/\\/$/, '') + '/')) {
+      if (!d.publicId.startsWith('sm-mart/') || !d.publicId.startsWith(d.folder.replace(/\/$/, '') + '/')) {
         return res.status(400).json({ error: 'Invalid Cloudinary asset folder scope.' });
       }
 
