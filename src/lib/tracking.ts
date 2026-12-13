@@ -6,7 +6,7 @@ import {
   PaymentStatus,
   PriceChangeRecord,
   ProductUnit,
-} from './types';
+} from './types.js';
 
 export interface PublicOrderItemSummary {
   id: string;
