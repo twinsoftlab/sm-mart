@@ -104,7 +104,7 @@ export function extractCloudinaryPublicId(url: string, resourceType: CloudinaryR
     const parsed = new URL(url);
     if (!parsed.hostname.endsWith('cloudinary.com')) return null;
     // Pattern: /<cloud>/image/upload/(v1234/)?(<public_id>).<ext>
-    const match = parsed.pathname.match(new RegExp('\\/' + resourceType + '\\/upload\\/(?:v\\d+\\/)?(.+?)\\.[a-zA-Z0-9]+$'));
+    const match = parsed.pathname.match(new RegExp('/' + resourceType + '/upload/(?:v\\d+/)?(.+?)\\.[a-zA-Z0-9]+$'));
     if (!match || !match[1]) return null;
     const candidate = decodeURIComponent(match[1]);
     return candidate.startsWith('sm-mart/') ? candidate : null;
