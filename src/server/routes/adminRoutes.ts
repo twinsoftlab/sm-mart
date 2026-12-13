@@ -193,6 +193,7 @@ export function createAdminRouter(): Router {
           .array(z.string().trim().max(MAX_PRODUCT_IMAGE_DATA_URL_LENGTH))
           .max(MAX_PRODUCT_IMAGES)
           .optional(),
+        videos: z.array(z.string().trim().url().max(1000)).max(3).optional(),
         description: z.string().max(1500).optional(),
         categoryId: z.string().trim().min(1).max(128),
         subcategoryId: z.string().trim().max(128).optional(),
@@ -257,6 +258,7 @@ export function createAdminRouter(): Router {
         sku: body.sku,
         barcode: body.barcode || `89640${Date.now().toString().slice(-8)}`,
         images: safeImages,
+        videos: body.videos || [],
         description: body.description || '',
         categoryId: body.categoryId,
         subcategoryId: body.subcategoryId,

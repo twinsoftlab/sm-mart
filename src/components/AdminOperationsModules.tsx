@@ -17,14 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import { formatPkr } from '../lib/commerce';
-import { deleteImageFromCloudinary, uploadImageToCloudinary } from '../lib/cloudinaryClient';
+import { deleteImageFromCloudinary, deleteVideoFromCloudinary, uploadImageToCloudinary, uploadVideoToCloudinary } from '../lib/cloudinaryClient';
 import {
   MAX_PRODUCT_IMAGES,
   removeProductImageAt,
   sanitizeProductImageUrl,
   setPrimaryProductImage,
 } from '../lib/productMedia';
-import { readAndOptimizeProductImage } from '../lib/imageUpload';
 import {
   countOrdersByFilterTab,
   filterOrdersForAdmin,
@@ -102,6 +101,8 @@ export function AdminProductsModule({
   const [batchNumber, setBatchNumber] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [images, setImages] = React.useState<string[]>([]);
+  const [videos, setVideos] = React.useState<string[]>([]);
+  const [uploadingVideos, setUploadingVideos] = React.useState(false);
   const [imageUrlInput, setImageUrlInput] = React.useState('');
   const [imageUploadError, setImageUploadError] = React.useState<string | null>(null);
   const [uploadingImages, setUploadingImages] = React.useState(false);
@@ -126,6 +127,7 @@ export function AdminProductsModule({
     setBatchNumber('');
     setDescription('');
     setImages([]);
+    setVideos([]);
     setImageUrlInput('');
     setImageUploadError(null);
     setAllowCustomWeight(false);
@@ -151,6 +153,7 @@ export function AdminProductsModule({
     setBatchNumber(product.batchNumber || '');
     setDescription(product.description || '');
     setImages(Array.isArray(product.images) ? [...product.images] : []);
+    setVideos(Array.isArray(product.videos) ? [...product.videos] : []);
     setImageUrlInput('');
     setImageUploadError(null);
     setAllowCustomWeight(Boolean(product.allowCustomWeight));
@@ -171,8 +174,8 @@ export function AdminProductsModule({
     try {
       const processed: string[] = [];
       for (const file of filesToProcess) {
-        const optimized = await readAndOptimizeProductImage(file);
-        processed.push(optimized);
+        const uploaded = await uploadImageToCloudinary(file, authToken, 'product', editingProduct?.id);
+        processed.push(uploaded.secureUrl);
       }
       setImages((prev) => {
         const merged: string[] = [];
@@ -197,6 +200,26 @@ export function AdminProductsModule({
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+    }
+  };
+
+  const handleVideoFiles = async (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    const slots = 3 - videos.length;
+    if (slots <= 0) { setImageUploadError('Maximum 3 videos allowed per product.'); return; }
+    setUploadingVideos(true);
+    setImageUploadError(null);
+    try {
+      const uploaded: string[] = [];
+      for (const file of Array.from(fileList).slice(0, slots)) {
+        const result = await uploadVideoToCloudinary(file, authToken, editingProduct?.id);
+        uploaded.push(result.secureUrl);
+      }
+      setVideos(prev => [...prev, ...uploaded].slice(0, 3));
+    } catch (err) {
+      setImageUploadError(err instanceof Error ? err.message : 'Unable to upload product video.');
+    } finally {
+      setUploadingVideos(false);
     }
   };
 
@@ -251,6 +274,7 @@ export function AdminProductsModule({
               }
             : {}),
           images,
+          videos,
           name: name.trim(),
           sku: sku.trim(),
           barcode: barcode.trim(),
@@ -731,6 +755,32 @@ export function AdminProductsModule({
                 />
                 <span>Weight-based product (allow gram weighing at packing)</span>
               </label>
+
+              <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-zinc-900 dark:text-zinc-100">Product Videos ({videos.length}/3)</h4>
+                    <p className="text-[11px] text-zinc-500">MP4, MOV, WebM · Maximum 100 MB each</p>
+                  </div>
+                  <label className="h-8 px-3 rounded-lg sm-brand-gradient text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingVideos ? 'Uploading...' : 'Upload Video'}
+                    <input type="file" accept="video/mp4,video/quicktime,video/webm" multiple className="sr-only"
+                      disabled={uploadingVideos || videos.length >= 3}
+                      onChange={e => { void handleVideoFiles(e.target.files); e.currentTarget.value = ''; }} />
+                  </label>
+                </div>
+                {videos.map((url, idx) => (
+                  <div key={url} className="flex items-center gap-3 rounded-lg border border-zinc-200 dark:border-zinc-700 p-2">
+                    <video src={url} controls preload="metadata" className="w-28 h-16 rounded object-cover" />
+                    <span className="flex-1 text-xs">Product video {idx + 1}</span>
+                    <button type="button" onClick={() => {
+                      void deleteVideoFromCloudinary(url, authToken);
+                      setVideos(prev => prev.filter((_, i) => i !== idx));
+                    }} className="p-2 text-rose-600" aria-label={`Remove product video ${idx + 1}`}><X className="w-4 h-4" /></button>
+                  </div>
+                ))}
+              </div>
 
               {/* Product Pictures Upload Section */}
               <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-3">

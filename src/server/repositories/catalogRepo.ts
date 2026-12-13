@@ -219,6 +219,12 @@ export async function getProducts(includePurchaseCost = false): Promise<Product[
     variantsByProduct.set(v.product_id, list);
   }
 
+  const videosByProduct = new Map<string, string[]>();
+  for (const p of prodRes.rows) {
+    const rawVideos = (p as typeof p & { videos?: unknown }).videos;
+    videosByProduct.set(p.id, Array.isArray(rawVideos) ? rawVideos.filter((v): v is string => typeof v === 'string') : []);
+  }
+
   const imagesByProduct = new Map<string, string[]>();
   for (const img of imgRes.rows) {
     const list = imagesByProduct.get(img.product_id) || [];
@@ -233,6 +239,7 @@ export async function getProducts(includePurchaseCost = false): Promise<Product[
     sku: p.sku,
     barcode: p.barcode,
     images: imagesByProduct.get(p.id) || [],
+    videos: videosByProduct.get(p.id) || [],
     description: p.description,
     categoryId: p.category_id,
     subcategoryId: p.subcategory_id ?? undefined,
@@ -277,9 +284,17 @@ export async function saveProduct(product: Product): Promise<{
   const oldPublicIds = (existing?.images || [])
     .map((u) => extractCloudinaryPublicId(u))
     .filter((id): id is string => Boolean(id));
+  const oldVideoPublicIds = (existing?.videos || [])
+    .map((u) => extractCloudinaryPublicId(u, 'video'))
+    .filter((id): id is string => Boolean(id));
   const newPublicIds = new Set(
     (product.images || [])
       .map((u) => extractCloudinaryPublicId(u))
+      .filter((id): id is string => Boolean(id))
+  );
+  const newVideoPublicIds = new Set(
+    (product.videos || [])
+      .map((u) => extractCloudinaryPublicId(u, 'video'))
       .filter((id): id is string => Boolean(id))
   );
 
@@ -288,19 +303,19 @@ export async function saveProduct(product: Product): Promise<{
   await withTransaction(async (client) => {
     await client.query(
       `INSERT INTO products (
-        id, name, slug, sku, barcode, description, category_id, subcategory_id, brand_id,
+        id, name, slug, sku, barcode, description, category_id, subcategory_id, brand_id, videos,
         purchase_cost_paisa, selling_price_paisa, discount_price_paisa, unit, product_type,
         allow_custom_weight, min_weight_grams, max_weight_grams, weight_step_grams,
         available_stock, low_stock_threshold, batch_number, expiry_date, tags,
         seo_title, seo_description, is_active, is_featured, is_best_seller,
         is_daily_deal, is_new_arrival, is_special_offer, updated_at
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9,
-        $10, $11, $12, $13, $14,
-        $15, $16, $17, $18,
-        $19, $20, $21, $22, $23::jsonb,
-        $24, $25, $26, $27, $28,
-        $29, $30, $31, $32
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+        $11, $12, $13, $14, $15,
+        $16, $17, $18, $19,
+        $20, $21, $22, $23, $24::jsonb,
+        $25, $26, $27, $28, $29,
+        $30, $31, $32, $33
       )
       ON CONFLICT (id) DO UPDATE SET
         name = EXCLUDED.name,
@@ -308,6 +323,7 @@ export async function saveProduct(product: Product): Promise<{
         sku = EXCLUDED.sku,
         barcode = EXCLUDED.barcode,
         description = EXCLUDED.description,
+        videos = EXCLUDED.videos,
         category_id = EXCLUDED.category_id,
         subcategory_id = EXCLUDED.subcategory_id,
         brand_id = EXCLUDED.brand_id,
@@ -344,6 +360,7 @@ export async function saveProduct(product: Product): Promise<{
         product.categoryId,
         product.subcategoryId ?? null,
         product.brandId ?? null,
+        JSON.stringify(product.videos || []),
         product.purchaseCostPaisa,
         product.sellingPricePaisa,
         product.discountPricePaisa ?? null,
@@ -432,11 +449,14 @@ export async function saveProduct(product: Product): Promise<{
     }
   });
 
-  // Delete removed Cloudinary images asynchronously
+  // Delete removed Cloudinary images and videos asynchronously
   for (const oldId of oldPublicIds) {
     if (!newPublicIds.has(oldId)) {
       void deleteCloudinaryAsset(oldId).catch(() => {});
     }
+  }
+  for (const oldId of oldVideoPublicIds) {
+    if (!newVideoPublicIds.has(oldId)) void deleteCloudinaryAsset(oldId, 'video').catch(() => {});
   }
 
   // Trigger price-drop alerts if price decreased
@@ -473,6 +493,10 @@ export async function deleteProduct(id: string): Promise<void> {
     for (const url of existing.images || []) {
       const pid = extractCloudinaryPublicId(url);
       if (pid) void deleteCloudinaryAsset(pid).catch(() => {});
+    }
+    for (const url of existing.videos || []) {
+      const pid = extractCloudinaryPublicId(url, 'video');
+      if (pid) void deleteCloudinaryAsset(pid, 'video').catch(() => {});
     }
   }
 }
