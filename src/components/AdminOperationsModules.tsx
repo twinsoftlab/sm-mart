@@ -24,7 +24,6 @@ import {
   sanitizeProductImageUrl,
   setPrimaryProductImage,
 } from '../lib/productMedia';
-import { readAndOptimizeProductImage } from '../lib/imageUpload';
 import {
   countOrdersByFilterTab,
   filterOrdersForAdmin,
