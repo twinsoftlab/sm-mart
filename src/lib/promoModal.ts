@@ -1,4 +1,4 @@
-import { PromoAnnouncement } from './types';
+import { PromoAnnouncement } from './types.js';
 
 export const PROMO_TARGET_OPTIONS = [
   { value: '/offers', label: 'Special Offers (/offers)' },
