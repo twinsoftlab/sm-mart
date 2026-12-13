@@ -14,8 +14,16 @@ import { parseLocationState, resolveNavigationTarget } from './lib/routing';
 import { useSmMartStore } from './lib/storeSync';
 
 function getCurrentLocationState() {
+  const host = window.location.hostname.toLowerCase();
+  const path = window.location.pathname || '/';
+  const portalPath = path === '/' && host === 'platform-sm-mart.vercel.app'
+    ? '/platform-admin'
+    : path === '/' && host === 'owner-sm-mart.vercel.app'
+      ? '/admin'
+      : path;
+
   return parseLocationState(
-    window.location.pathname || '/',
+    portalPath,
     window.location.search || '',
     window.location.hash || ''
   );
