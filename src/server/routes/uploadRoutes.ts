@@ -8,6 +8,7 @@ import {
   generateSignedUploadParams,
   isCloudinaryConfigured,
   MediaEntityType,
+  CloudinaryResourceType,
 } from '../cloudinary.ts';
 import { dbQuery } from '../db.ts';
 import {
@@ -46,6 +47,7 @@ export function createUploadRouter(): Router {
       const schema = z.object({
         entityType: z.enum(['product', 'category', 'banner', 'promo']).default('product'),
         entityId: z.string().trim().max(128).optional(),
+        resourceType: z.enum(['image', 'video']).default('image'),
       });
       const parsed = schema.safeParse(req.body || {});
       if (!parsed.success) {
@@ -61,7 +63,8 @@ export function createUploadRouter(): Router {
 
       const signed = generateSignedUploadParams(
         parsed.data.entityType as MediaEntityType,
-        parsed.data.entityId
+        parsed.data.entityId,
+        parsed.data.resourceType as CloudinaryResourceType
       );
       res.json(signed);
     } catch (err) {
@@ -73,6 +76,7 @@ export function createUploadRouter(): Router {
     try {
       const schema = z.object({
         publicId: z.string().trim().min(1).max(255),
+        resourceType: z.enum(['image', 'video']).default('image'),
         secureUrl: z.string().trim().url().max(1000),
         folder: z.string().trim().max(120).optional().default('sm-mart/products'),
         entityType: z.enum(['product', 'category', 'banner', 'promo']).default('product'),
@@ -93,12 +97,13 @@ export function createUploadRouter(): Router {
 
       await dbQuery(
         `INSERT INTO media_assets (
-          id, public_id, secure_url, folder, entity_type, entity_id, format, width, height, bytes, uploaded_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          id, public_id, secure_url, folder, entity_type, entity_id, format, width, height, bytes, uploaded_by, resource_type
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         ON CONFLICT (public_id) DO UPDATE SET
           secure_url = EXCLUDED.secure_url,
           entity_type = EXCLUDED.entity_type,
-          entity_id = EXCLUDED.entity_id`,
+          entity_id = EXCLUDED.entity_id,
+          resource_type = EXCLUDED.resource_type`,
         [
           `med_${crypto.randomUUID().slice(0, 10)}`,
           d.publicId,
@@ -111,6 +116,7 @@ export function createUploadRouter(): Router {
           d.height ?? null,
           d.bytes ?? null,
           req.session!.userId,
+          d.resourceType,
         ]
       );
 
@@ -118,7 +124,7 @@ export function createUploadRouter(): Router {
         ok: true,
         publicId: d.publicId,
         secureUrl: d.secureUrl,
-        thumbnailUrl: buildCloudinaryThumbnailUrl(d.secureUrl),
+        thumbnailUrl: d.resourceType === 'image' ? buildCloudinaryThumbnailUrl(d.secureUrl) : d.secureUrl,
       });
     } catch (err) {
       next(err);
@@ -142,6 +148,7 @@ export function createUploadRouter(): Router {
       const schema = z.object({
         publicId: z.string().trim().max(255).optional(),
         url: z.string().trim().max(1000).optional(),
+        resourceType: z.enum(['image', 'video']).default('image'),
       });
       const parsed = schema.safeParse(req.body || {});
       if (!parsed.success) {
@@ -150,13 +157,13 @@ export function createUploadRouter(): Router {
 
       const targetPublicId =
         parsed.data.publicId ||
-        (parsed.data.url ? extractCloudinaryPublicId(parsed.data.url) : null);
+        (parsed.data.url ? extractCloudinaryPublicId(parsed.data.url, parsed.data.resourceType) : null);
 
       if (!targetPublicId) {
         return res.json({ deleted: false, reason: 'not_a_cloudinary_asset' });
       }
 
-      const result = await deleteCloudinaryAsset(targetPublicId);
+      const result = await deleteCloudinaryAsset(targetPublicId, parsed.data.resourceType);
       await dbQuery('DELETE FROM media_assets WHERE public_id = $1', [targetPublicId]);
       await writeAuditLog({
         actorId: req.session!.userId,
