@@ -15,7 +15,7 @@ function normalizePathname(raw: string): string {
 
 export function isHiddenPortalPath(pathname: string): boolean {
   const norm = normalizePathname(pathname);
-  return norm === '/admin' || norm.startsWith('/admin/') || norm === '/rider' || norm.startsWith('/rider/');
+  return norm === '/admin' || norm.startsWith('/admin/') || norm === '/platform-admin' || norm.startsWith('/platform-admin/') || norm === '/rider' || norm.startsWith('/rider/');
 }
 
 export function parseLocationState(
