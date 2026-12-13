@@ -1,4 +1,4 @@
-import { PriceDropAlert, Product } from './types';
+import { PriceDropAlert, Product } from './types.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
