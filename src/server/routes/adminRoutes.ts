@@ -114,7 +114,7 @@ export function createAdminRouter(): Router {
         promoAnnouncement,
         priceDropAlerts,
         staff,
-        rolePermissions: req.session?.role === 'super_admin' ? rolePermissions : undefined,
+        rolePermissions,
         settings,
       ] = await Promise.all([
         getProducts(true),
@@ -156,7 +156,7 @@ export function createAdminRouter(): Router {
         promoAnnouncement,
         priceDropAlerts,
         staff,
-        rolePermissions,
+        rolePermissions: req.session?.role === 'super_admin' ? rolePermissions : undefined,
         settings,
         gatewayAvailability: resolveGatewayAvailability(process.env),
       });
