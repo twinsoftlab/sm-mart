@@ -245,12 +245,12 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
                 Private Operations Access
               </p>
               <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                {requiresClaim ? 'Claim SM MART Admin Access' : 'SM MART Staff & Admin Portal'}
+                {requiresClaim ? 'Claim SM MART Admin Access' : 'Twinsoftlab Platform Admin Portal'}
               </h1>
               <p className="text-xs text-zinc-500 mt-0.5">
                 {requiresClaim
                   ? 'First-time setup: create a secure admin passcode (min. 6 characters).'
-                  : 'Sign in with your store passcode and staff role.'}
+                  : 'Authorized platform-owner sign-in only.'}
               </p>
             </div>
           </div>
@@ -260,7 +260,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
               <>
                 <div>
                   <label htmlFor="admin-role" className="block text-xs font-semibold mb-1">
-                    Staff Role
+                    Platform Access
                   </label>
                   <select
                     id="admin-role"
@@ -268,11 +268,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
                     onChange={(e) => setSelectedRole(e.target.value as StaffRole)}
                     className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
                   >
-                    <option value="super_admin">Super Admin (Owner)</option>
-                    <option value="store_manager">Store Manager</option>
-                    <option value="inventory_clerk">Inventory Clerk</option>
-                    <option value="picker_packer">Order Operator (Picker / Packer)</option>
-                    <option value="rider">Haroonabad Rider</option>
+                    <option value="super_admin">Twinsoftlab Platform Super Admin</option>
                   </select>
                 </div>
 
@@ -294,7 +290,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
 
             <div>
               <label htmlFor="admin-passcode" className="block text-xs font-semibold mb-1">
-                {requiresClaim ? 'New Admin Passcode *' : 'Staff / Admin Passcode *'}
+                {requiresClaim ? 'New Admin Passcode *' : 'Platform Admin Passcode *'}
               </label>
               <input
                 id="admin-passcode"
@@ -339,7 +335,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
                 ? 'Authenticating...'
                 : requiresClaim
                   ? 'Set Admin Passcode & Enter Dashboard'
-                  : 'Sign In to Dashboard'}
+                  : 'Sign In to Platform'}
             </button>
           </form>
 
