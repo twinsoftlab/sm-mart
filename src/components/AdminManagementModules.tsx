@@ -479,9 +479,9 @@ export function AdminSettingsAndReportsModule({
     gatewayAvailability,
   } = useSmMartStore();
 
-  const canCreateStaff = hasPermission(sessionUser?.role, rolePermissions, 'roles', 'create');
-  const canEditStaff = hasPermission(sessionUser?.role, rolePermissions, 'roles', 'edit');
-  const canDeleteStaff = hasPermission(sessionUser?.role, rolePermissions, 'roles', 'delete');
+  const canCreateStaff = hasPermission(sessionUser?.role, rolePermissions, 'staff', 'create');
+  const canEditStaff = hasPermission(sessionUser?.role, rolePermissions, 'staff', 'edit');
+  const canDeleteStaff = hasPermission(sessionUser?.role, rolePermissions, 'staff', 'delete');
   const canEditRoles = hasPermission(sessionUser?.role, rolePermissions, 'roles', 'edit');
 
   const [brandName, setBrandName] = React.useState('');
@@ -1971,7 +1971,7 @@ export function AdminSettingsAndReportsModule({
                       onChange={(e) => setStaffRole(e.target.value as StaffRole)}
                       className="w-full h-9 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 disabled:opacity-60"
                     >
-                      {ALL_STAFF_ROLES.map((r) => (
+                      {ALL_STAFF_ROLES.filter((r) => r !== 'super_admin').map((r) => (
                         <option key={r} value={r}>
                           {STAFF_ROLE_METADATA[r].label}
                         </option>
