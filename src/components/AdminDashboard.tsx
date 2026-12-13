@@ -113,7 +113,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const [requiresClaim, setRequiresClaim] = React.useState<boolean | null>(null);
   const [passcode, setPasscode] = React.useState('');
   const [confirmPasscode, setConfirmPasscode] = React.useState('');
-  const [staffLoginEmail, setStaffLoginEmail] = React.useState('twinsoftlab@gmail.com');
+  const [staffLoginEmail, setStaffLoginEmail] = React.useState(loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'storeowner');
   const [bootstrapPasscode, setBootstrapPasscode] = React.useState('');
   const [selectedRole, setSelectedRole] = React.useState<StaffRole>(initialLoginMode === 'platform' ? 'super_admin' : 'store_manager');
   const loginMode = initialLoginMode;
@@ -158,14 +158,15 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   React.useEffect(() => {
     fetch(loginMode === 'platform' ? '/api/auth/platform/status' : '/api/auth/store/status')
       .then((r) => r.json())
+      .then((d) => setRequiresClaim(Boolean(loginMode === 'platform' && d.requiresInitialClaim)))
+      .catch(() => setRequiresClaim(false));
+    fetch('/api/auth/store/status')
+      .then((r) => r.json())
       .then((d) => {
-        setRequiresClaim(Boolean(loginMode === 'platform' ? d.requiresInitialClaim : false));
-        if (loginMode === 'store') {
-          setStoreOwnerExists(!Boolean(d.requiresInitialSetup));
-          setStoreOwnerUsername(d.username || 'storeowner');
-        }
+        setStoreOwnerExists(!Boolean(d.requiresInitialSetup));
+        setStoreOwnerUsername(d.username || 'storeowner');
       })
-      .catch(() => { setRequiresClaim(false); if (loginMode === 'store') setStoreOwnerExists(null); });
+      .catch(() => setStoreOwnerExists(null));
   }, [loginMode]);
 
   React.useEffect(() => {
