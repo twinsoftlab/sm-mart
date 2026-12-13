@@ -115,6 +115,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
   const [confirmPasscode, setConfirmPasscode] = React.useState('');
   const [staffLoginEmail, setStaffLoginEmail] = React.useState('');
   const [selectedRole, setSelectedRole] = React.useState<StaffRole>('super_admin');
+  const [loginMode, setLoginMode] = React.useState<'platform' | 'store'>('platform');
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [authLoading, setAuthLoading] = React.useState(false);
 
@@ -185,7 +186,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           passcode,
-          role: selectedRole,
+          role: loginMode === 'platform' ? 'super_admin' : 'store_manager',
           email: staffLoginEmail.trim() || undefined,
         }),
       });
@@ -258,30 +259,22 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
           <form onSubmit={handleClaimOrLogin} className="space-y-4 text-sm">
             {!requiresClaim && (
               <>
-                <div>
-                  <label htmlFor="admin-role" className="block text-xs font-semibold mb-1">
-                    Platform Access
-                  </label>
-                  <select
-                    id="admin-role"
-                    value={selectedRole}
-                    onChange={(e) => setSelectedRole(e.target.value as StaffRole)}
-                    className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
-                  >
-                    <option value="super_admin">Twinsoftlab Platform Super Admin</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => { setLoginMode('platform'); setSelectedRole('super_admin'); }} className={`h-10 rounded-lg border text-xs font-semibold ${loginMode === 'platform' ? 'bg-[#0B7FA3] text-white border-[#0B7FA3]' : 'border-zinc-200 dark:border-zinc-700'}`}>Twinsoftlab Admin</button>
+                  <button type="button" onClick={() => { setLoginMode('store'); setSelectedRole('store_manager'); }} className={`h-10 rounded-lg border text-xs font-semibold ${loginMode === 'store' ? 'bg-[#0B7FA3] text-white border-[#0B7FA3]' : 'border-zinc-200 dark:border-zinc-700'}`}>SM MART Store Admin</button>
                 </div>
 
                 <div>
                   <label htmlFor="admin-staff-email" className="block text-xs font-semibold mb-1">
-                    Staff Email (Optional for Custom Staff Passcode)
+                    {loginMode === 'platform' ? 'Platform Admin Email' : 'Registered Store Staff Email'}
                   </label>
                   <input
                     id="admin-staff-email"
                     type="email"
                     value={staffLoginEmail}
                     onChange={(e) => setStaffLoginEmail(e.target.value)}
-                    placeholder="Leave blank for role login"
+                    placeholder={loginMode === 'platform' ? 'Platform owner email' : 'Your registered staff email'}
+                    required={loginMode === 'store'}
                     className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
                   />
                 </div>
@@ -290,7 +283,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
 
             <div>
               <label htmlFor="admin-passcode" className="block text-xs font-semibold mb-1">
-                {requiresClaim ? 'New Admin Passcode *' : 'Platform Admin Passcode *'}
+                {requiresClaim ? 'New Platform Admin Passcode *' : loginMode === 'platform' ? 'Platform Admin Passcode *' : 'Personal Staff Passcode *'}
               </label>
               <input
                 id="admin-passcode"
