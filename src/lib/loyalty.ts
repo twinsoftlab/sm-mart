@@ -1,4 +1,4 @@
-import { LoyaltyTier } from './types';
+import { LoyaltyTier } from './types.js';
 
 export const LOYALTY_WELCOME_POINTS = 50;
 export const LOYALTY_DAILY_CHECKIN_POINTS = 10;
