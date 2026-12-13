@@ -10,7 +10,7 @@ import {
   ServiceZone,
   SM_MART_INFO,
   StoreSettings,
-} from './types';
+} from './types.js';
 
 /**
  * Formats an integer paisa amount into Pakistani Rupees (Rs.)
