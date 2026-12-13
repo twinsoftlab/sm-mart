@@ -1140,6 +1140,15 @@ export function createAdminRouter(): Router {
         });
       }
       await saveRolePermissionsMap(updated.rolePermissions);
+      await writeAuditLog({
+        actorId: req.session!.userId,
+        actorEmail: req.session!.email,
+        actorRole: req.session!.role,
+        action: 'role_permissions_updated',
+        entityType: 'role_permissions',
+        entityId: parsed.data.role,
+        ipAddress: getClientIp(req),
+      });
       res.json({ rolePermissions: updated.rolePermissions });
     } catch (err) {
       next(err);
@@ -1195,7 +1204,7 @@ export function createAdminRouter(): Router {
     }
   );
 
-  router.get('/audit-logs', requirePermission('settings', 'view'), async (_req, res, next) => {
+  router.get('/audit-logs', requireStaff(['super_admin']), async (_req, res, next) => {
     try {
       const logs = await getAuditLogs(100);
       res.json({ logs });
