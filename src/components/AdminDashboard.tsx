@@ -119,6 +119,11 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const loginMode = initialLoginMode;
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [authLoading, setAuthLoading] = React.useState(false);
+  const [storeOwnerExists, setStoreOwnerExists] = React.useState<boolean | null>(null);
+  const [storeOwnerUsername, setStoreOwnerUsername] = React.useState('storeowner');
+  const [storeOwnerPassword, setStoreOwnerPassword] = React.useState('');
+  const [storeOwnerPasswordConfirm, setStoreOwnerPasswordConfirm] = React.useState('');
+  const [storeOwnerMessage, setStoreOwnerMessage] = React.useState<string | null>(null);
 
   // Gemini 4 Carbon Operations Advisor state
   const [aiQuery, setAiQuery] = React.useState('');
@@ -151,11 +156,17 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   }, [isStaffAuthed, visibleSidebarItems, activeTab]);
 
   React.useEffect(() => {
-    fetch(loginMode === 'platform' ? '/api/auth/platform/status' : '/api/auth/admin/status')
+    fetch(loginMode === 'platform' ? '/api/auth/platform/status' : '/api/auth/store/status')
       .then((r) => r.json())
-      .then((d) => setRequiresClaim(Boolean(d.requiresInitialClaim)))
-      .catch(() => setRequiresClaim(false));
-  }, []);
+      .then((d) => {
+        setRequiresClaim(Boolean(loginMode === 'platform' ? d.requiresInitialClaim : false));
+        if (loginMode === 'store') {
+          setStoreOwnerExists(!Boolean(d.requiresInitialSetup));
+          setStoreOwnerUsername(d.username || 'storeowner');
+        }
+      })
+      .catch(() => { setRequiresClaim(false); if (loginMode === 'store') setStoreOwnerExists(null); });
+  }, [loginMode]);
 
   React.useEffect(() => {
     if (!isStaffAuthed) return;
@@ -178,6 +189,10 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const handleClaimOrLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    if (loginMode === 'store' && !storeOwnerExists) {
+      setAuthError('Store Owner account has not been created yet. Ask Twinsoftlab Platform Admin to provision it.');
+      return;
+    }
     if (requiresClaim && passcode !== confirmPasscode) {
       setAuthError('Passcodes do not match.');
       return;
@@ -186,7 +201,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
     try {
       const endpoint = loginMode === 'platform'
         ? requiresClaim ? '/api/auth/platform/setup' : '/api/auth/platform/login'
-        : '/api/auth/admin/login';
+        : '/api/auth/store/login';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -194,7 +209,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
           ? requiresClaim
             ? { bootstrapPasscode, passcode, email: 'twinsoftlab@gmail.com' }
             : { passcode, email: staffLoginEmail.trim() }
-          : { passcode, role: 'store_manager', email: staffLoginEmail.trim() }),
+          : { username: staffLoginEmail.trim(), passcode }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -281,11 +296,11 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                   </label>
                   <input
                     id="admin-staff-email"
-                    type="email"
+                    type={loginMode === 'platform' ? 'email' : 'text'}
                     value={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : staffLoginEmail}
                     onChange={(e) => setStaffLoginEmail(e.target.value)}
                     readOnly={loginMode === 'platform'}
-                    placeholder={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'Enter store owner username'}
+                    placeholder={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'storeowner'}
                     required
                     className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
                   />
@@ -301,10 +316,10 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                 id="admin-passcode"
                 type="password"
                 required
-                minLength={requiresClaim && loginMode === 'platform' ? 10 : 6}
+                minLength={loginMode === 'store' ? 10 : requiresClaim && loginMode === 'platform' ? 10 : 6}
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
-                placeholder={requiresClaim && loginMode === 'platform' ? 'Minimum 10 characters' : 'Minimum 6 characters'}
+                placeholder={loginMode === 'store' || requiresClaim && loginMode === 'platform' ? 'Minimum 10 characters' : 'Enter your passcode'}
                 className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
               />
             </div>
@@ -327,6 +342,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
               </div>
             )}
 
+            {loginMode === 'store' && storeOwnerExists === false && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3">Store Owner account is not configured yet. Twinsoftlab Platform Admin must create it first.</p>}
             {authError && (
               <p className="text-xs text-rose-600 font-medium">{authError}</p>
             )}
@@ -424,6 +440,48 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
               </button>
             </div>
           </div>
+
+          {loginMode === 'platform' && sessionUser?.role === 'super_admin' && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setStoreOwnerMessage(null);
+                if (storeOwnerPassword.length < 10) { setStoreOwnerMessage('Use at least 10 characters for the Store Owner password.'); return; }
+                if (storeOwnerPassword !== storeOwnerPasswordConfirm) { setStoreOwnerMessage('Passwords do not match.'); return; }
+                setAuthLoading(true);
+                try {
+                  const response = await fetch('/api/auth/store/setup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: storeOwnerUsername, passcode: storeOwnerPassword }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) setStoreOwnerMessage(result.error || 'Could not create Store Owner account.');
+                  else {
+                    setStoreOwnerExists(true);
+                    setStoreOwnerPassword('');
+                    setStoreOwnerPasswordConfirm('');
+                    setStoreOwnerMessage('Store Owner account created successfully. Share the username and password securely with the store owner.');
+                  }
+                } catch { setStoreOwnerMessage('Network error while creating Store Owner account.'); }
+                finally { setAuthLoading(false); }
+              }}
+              className="rounded-xl border border-zinc-200 dark:border-zinc-700 p-3 space-y-2"
+            >
+              <p className="text-xs font-bold">SM MART Store Owner Account</p>
+              <p className="text-[11px] text-zinc-500">{storeOwnerExists ? 'Account already provisioned.' : 'Create the client login without an email address.'}</p>
+              {!storeOwnerExists && <>
+                <label className="block text-[11px] font-medium">Username</label>
+                <input value={storeOwnerUsername} onChange={(e) => setStoreOwnerUsername(e.target.value)} required minLength={4} maxLength={32} className="w-full h-9 px-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs" />
+                <label className="block text-[11px] font-medium">Set password (10+ characters)</label>
+                <input type="password" value={storeOwnerPassword} onChange={(e) => setStoreOwnerPassword(e.target.value)} required minLength={10} className="w-full h-9 px-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs" />
+                <label className="block text-[11px] font-medium">Confirm password</label>
+                <input type="password" value={storeOwnerPasswordConfirm} onChange={(e) => setStoreOwnerPasswordConfirm(e.target.value)} required minLength={10} className="w-full h-9 px-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs" />
+                <button type="submit" disabled={authLoading} className="w-full rounded-lg sm-brand-gradient text-white py-2 text-xs font-semibold disabled:opacity-60">{authLoading ? 'Creating...' : 'Create Store Owner Login'}</button>
+              </>}
+              {storeOwnerMessage && <p className="text-[11px] text-zinc-600 dark:text-zinc-300">{storeOwnerMessage}</p>}
+            </form>
+          )}
 
           <nav aria-label="Admin dashboard modules" className="space-y-1">
             {visibleSidebarItems.map((item) => {
