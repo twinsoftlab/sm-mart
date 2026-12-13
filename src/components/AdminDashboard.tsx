@@ -113,7 +113,8 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const [requiresClaim, setRequiresClaim] = React.useState<boolean | null>(null);
   const [passcode, setPasscode] = React.useState('');
   const [confirmPasscode, setConfirmPasscode] = React.useState('');
-  const [staffLoginEmail, setStaffLoginEmail] = React.useState('');
+  const [staffLoginEmail, setStaffLoginEmail] = React.useState('twinsoftlab@gmail.com');
+  const [bootstrapPasscode, setBootstrapPasscode] = React.useState('');
   const [selectedRole, setSelectedRole] = React.useState<StaffRole>(initialLoginMode === 'platform' ? 'super_admin' : 'store_manager');
   const loginMode = initialLoginMode;
   const [authError, setAuthError] = React.useState<string | null>(null);
@@ -147,7 +148,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   }, [isStaffAuthed, visibleSidebarItems, activeTab]);
 
   React.useEffect(() => {
-    fetch('/api/auth/admin/status')
+    fetch(loginMode === 'platform' ? '/api/auth/platform/status' : '/api/auth/admin/status')
       .then((r) => r.json())
       .then((d) => setRequiresClaim(Boolean(d.requiresInitialClaim)))
       .catch(() => setRequiresClaim(false));
@@ -180,15 +181,17 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
     }
     setAuthLoading(true);
     try {
-      const endpoint = requiresClaim ? '/api/auth/admin/setup' : '/api/auth/admin/login';
+      const endpoint = loginMode === 'platform'
+        ? requiresClaim ? '/api/auth/platform/setup' : '/api/auth/platform/login'
+        : '/api/auth/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          passcode,
-          role: loginMode === 'platform' ? 'super_admin' : 'store_manager',
-          email: staffLoginEmail.trim() || undefined,
-        }),
+        body: JSON.stringify(loginMode === 'platform'
+          ? requiresClaim
+            ? { bootstrapPasscode, passcode, email: 'twinsoftlab@gmail.com' }
+            : { passcode, email: staffLoginEmail.trim() }
+          : { passcode, role: 'store_manager', email: staffLoginEmail.trim() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -198,6 +201,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
         setRequiresClaim(false);
         setPasscode('');
         setConfirmPasscode('');
+        setBootstrapPasscode('');
         setStaffLoginEmail('');
       }
     } catch {
@@ -257,7 +261,14 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
           </div>
 
           <form onSubmit={handleClaimOrLogin} className="space-y-4 text-sm">
-            {!requiresClaim && (
+            {requiresClaim && loginMode === 'platform' && (
+              <div>
+                <label htmlFor="platform-bootstrap-passcode" className="block text-xs font-semibold mb-1">Existing SM MART Admin Passcode (one-time verification) *</label>
+                <input id="platform-bootstrap-passcode" type="password" required minLength={6} value={bootstrapPasscode} onChange={(e) => setBootstrapPasscode(e.target.value)} className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700" />
+                <p className="text-[11px] text-zinc-500 mt-1">Used only to verify ownership before creating the separate Twinsoftlab account.</p>
+              </div>
+            )}
+            {(!requiresClaim || loginMode === 'platform') && (
               <>
 
 
@@ -268,10 +279,11 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                   <input
                     id="admin-staff-email"
                     type="email"
-                    value={staffLoginEmail}
+                    value={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : staffLoginEmail}
                     onChange={(e) => setStaffLoginEmail(e.target.value)}
-                    placeholder={loginMode === 'platform' ? 'Platform owner email' : 'Your registered staff email'}
-                    required={loginMode === 'store'}
+                    readOnly={loginMode === 'platform'}
+                    placeholder={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'Your registered staff email'}
+                    required
                     className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
                   />
                 </div>
@@ -286,10 +298,10 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                 id="admin-passcode"
                 type="password"
                 required
-                minLength={6}
+                minLength={requiresClaim && loginMode === 'platform' ? 10 : 6}
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Minimum 6 characters"
+                placeholder={requiresClaim && loginMode === 'platform' ? 'Minimum 10 characters' : 'Minimum 6 characters'}
                 className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
               />
             </div>
