@@ -114,7 +114,7 @@ export function createAdminRouter(): Router {
         promoAnnouncement,
         priceDropAlerts,
         staff,
-        rolePermissions,
+        rolePermissions: req.session?.role === 'super_admin' ? rolePermissions : undefined,
         settings,
       ] = await Promise.all([
         getProducts(true),
@@ -1002,7 +1002,7 @@ export function createAdminRouter(): Router {
       );
       const role = req.session!.role as StaffRole;
       const perms = await loadRolePermissionsMap();
-      if (!hasPermission(role, perms, 'roles', isUpdating ? 'edit' : 'create')) {
+      if (role !== 'super_admin' && !hasPermission(role, perms, 'staff', isUpdating ? 'edit' : 'create')) {
         return res.status(403).json({ error: 'Insufficient permissions to manage staff accounts.' });
       }
       const schema = z.object({
@@ -1010,7 +1010,7 @@ export function createAdminRouter(): Router {
         name: z.string().trim().min(1, 'Staff name is required.').max(120),
         email: z.string().trim().email('Valid email address required.').max(180),
         phone: z.string().trim().max(30).optional(),
-        role: z.enum(['super_admin', 'store_manager', 'inventory_clerk', 'picker_packer', 'rider']),
+        role: z.enum(['store_manager', 'inventory_clerk', 'picker_packer', 'rider']),
         isActive: z.boolean().optional().default(true),
         passcode: z
           .string()
@@ -1066,11 +1066,16 @@ export function createAdminRouter(): Router {
 
   router.delete(
     '/staff/:id',
-    requirePermission('roles', 'delete'),
+    requireStaff(),
     async (req, res, next) => {
       try {
         const existingStaff = await getStaffMembers();
         const target = existingStaff.find((member) => member.id === req.params.id);
+        const role = (req as AuthedRequest).session!.role as StaffRole;
+        const perms = await loadRolePermissionsMap();
+        if (role !== 'super_admin' && !hasPermission(role, perms, 'staff', 'delete')) {
+          return res.status(403).json({ error: 'Insufficient permissions to remove staff accounts.' });
+        }
         if (target?.role === 'super_admin' || req.params.id === 'staff_admin') {
           return res.status(403).json({
             error: 'Platform Super Admin accounts cannot be removed from the store staff panel.',
@@ -1115,7 +1120,7 @@ export function createAdminRouter(): Router {
         RBAC_MODULES.map((m) => [m.id, actionSchema])
       ) as Record<RbacModuleId, typeof actionSchema>;
       const schema = z.object({
-        role: z.enum(['super_admin', 'store_manager', 'inventory_clerk', 'picker_packer', 'rider']),
+        role: z.enum(['store_manager', 'inventory_clerk', 'picker_packer', 'rider']),
         permissions: z.object(moduleEntries),
       });
       const parsed = schema.safeParse(req.body);
