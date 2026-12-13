@@ -96,7 +96,7 @@ import {
 export function createAdminRouter(): Router {
   const router = Router();
 
-  router.get('/overview', requireStaff(), async (_req, res, next) => {
+  router.get('/overview', requireStaff(), async (req: AuthedRequest, res, next) => {
     try {
       const [
         products,
