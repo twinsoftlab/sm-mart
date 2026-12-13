@@ -1029,9 +1029,11 @@ export function createAdminRouter(): Router {
       }
       const body = parsed.data;
       const id = body.id || `staff_${crypto.randomUUID().slice(0, 6)}`;
-      if (id === 'staff_admin' && (body.role !== 'super_admin' || body.isActive === false)) {
-        return res.status(400).json({
-          error: 'Primary Super Admin owner account cannot be downgraded or deactivated.',
+      const existingMember = existingStaff.find((member) => member.id === id);
+      // Platform ownership is never delegated through the client staff editor.
+      if (body.role === 'super_admin' || existingMember?.role === 'super_admin') {
+        return res.status(403).json({
+          error: 'Platform Super Admin accounts are protected and can only be managed through the private platform-owner process.',
         });
       }
       const passcodeObj =
@@ -1046,6 +1048,16 @@ export function createAdminRouter(): Router {
         hasCustomPasscode: Boolean(passcodeObj),
       };
       const staff = await upsertStaffMember(member, passcodeObj);
+      await writeAuditLog({
+        actorId: req.session!.userId,
+        actorEmail: req.session!.email,
+        actorRole: req.session!.role,
+        action: isUpdating ? 'staff_updated' : 'staff_created',
+        entityType: 'staff',
+        entityId: id,
+        details: { role: body.role, isActive: body.isActive },
+        ipAddress: getClientIp(req),
+      });
       res.json({ staff });
     } catch (err) {
       next(err);
@@ -1057,12 +1069,23 @@ export function createAdminRouter(): Router {
     requirePermission('roles', 'delete'),
     async (req, res, next) => {
       try {
-        if (req.params.id === 'staff_admin') {
-          return res.status(400).json({
-            error: 'Primary Super Admin owner account cannot be removed.',
+        const existingStaff = await getStaffMembers();
+        const target = existingStaff.find((member) => member.id === req.params.id);
+        if (target?.role === 'super_admin' || req.params.id === 'staff_admin') {
+          return res.status(403).json({
+            error: 'Platform Super Admin accounts cannot be removed from the store staff panel.',
           });
         }
         const staff = await deleteStaffMember(req.params.id);
+        await writeAuditLog({
+          actorId: (req as AuthedRequest).session!.userId,
+          actorEmail: (req as AuthedRequest).session!.email,
+          actorRole: (req as AuthedRequest).session!.role,
+          action: 'staff_deleted',
+          entityType: 'staff',
+          entityId: req.params.id,
+          ipAddress: getClientIp(req),
+        });
         res.json({ staff });
       } catch (err) {
         next(err);
@@ -1079,7 +1102,7 @@ export function createAdminRouter(): Router {
     }
   });
 
-  router.post('/roles', requirePermission('roles', 'edit'), async (req, res, next) => {
+  router.post('/roles', requireStaff(['super_admin']), async (req, res, next) => {
     try {
       const actionSchema = z.object({
         view: z.boolean(),
