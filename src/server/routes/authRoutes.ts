@@ -257,8 +257,12 @@ export function createAuthRouter(): Router {
         ? await findStaffByEmailWithPasscode(requestedEmail)
         : null;
 
-      if (matchedStaff && matchedStaff.passcode_hash && matchedStaff.passcode_salt) {
-        if (verifyPassword(passcode, matchedStaff.passcode_hash, matchedStaff.passcode_salt)) {
+      if (matchedStaff) {
+        if (
+          matchedStaff.passcode_hash &&
+          matchedStaff.passcode_salt &&
+          verifyPassword(passcode, matchedStaff.passcode_hash, matchedStaff.passcode_salt)
+        ) {
           await clearLoginRateLimit(rateKey);
           const token = signToken({
             userId: matchedStaff.id,
@@ -286,6 +290,8 @@ export function createAuthRouter(): Router {
             },
           });
         }
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Invalid personal staff passcode.' });
       }
 
       if (!matchedStaff && parsed.data.role !== 'super_admin') {
