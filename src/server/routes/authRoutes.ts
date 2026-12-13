@@ -288,6 +288,11 @@ export function createAuthRouter(): Router {
         }
       }
 
+      if (!matchedStaff && parsed.data.role !== 'super_admin') {
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Store staff must sign in with their registered email and personal passcode.' });
+      }
+
       const envPasscode = process.env.ADMIN_PASSCODE?.trim();
       const claimed = await getClaimedAdminHash();
 
