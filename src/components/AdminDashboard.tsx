@@ -92,7 +92,7 @@ const SIDEBAR_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ 
   { id: 'settings', label: 'Store Settings', icon: Settings },
 ];
 
-export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => void }) {
+export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onNavigate: (path: string) => void; initialLoginMode?: 'platform' | 'store' }) {
   const {
     sessionUser,
     authToken,
@@ -113,8 +113,10 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
   const [requiresClaim, setRequiresClaim] = React.useState<boolean | null>(null);
   const [passcode, setPasscode] = React.useState('');
   const [confirmPasscode, setConfirmPasscode] = React.useState('');
-  const [staffLoginEmail, setStaffLoginEmail] = React.useState('');
-  const [selectedRole, setSelectedRole] = React.useState<StaffRole>('super_admin');
+  const [staffLoginEmail, setStaffLoginEmail] = React.useState('twinsoftlab@gmail.com');
+  const [bootstrapPasscode, setBootstrapPasscode] = React.useState('');
+  const [selectedRole, setSelectedRole] = React.useState<StaffRole>(initialLoginMode === 'platform' ? 'super_admin' : 'store_manager');
+  const loginMode = initialLoginMode;
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [authLoading, setAuthLoading] = React.useState(false);
 
@@ -146,7 +148,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
   }, [isStaffAuthed, visibleSidebarItems, activeTab]);
 
   React.useEffect(() => {
-    fetch('/api/auth/admin/status')
+    fetch(loginMode === 'platform' ? '/api/auth/platform/status' : '/api/auth/admin/status')
       .then((r) => r.json())
       .then((d) => setRequiresClaim(Boolean(d.requiresInitialClaim)))
       .catch(() => setRequiresClaim(false));
@@ -179,15 +181,17 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
     }
     setAuthLoading(true);
     try {
-      const endpoint = requiresClaim ? '/api/auth/admin/setup' : '/api/auth/admin/login';
+      const endpoint = loginMode === 'platform'
+        ? requiresClaim ? '/api/auth/platform/setup' : '/api/auth/platform/login'
+        : '/api/auth/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          passcode,
-          role: selectedRole,
-          email: staffLoginEmail.trim() || undefined,
-        }),
+        body: JSON.stringify(loginMode === 'platform'
+          ? requiresClaim
+            ? { bootstrapPasscode, passcode, email: 'twinsoftlab@gmail.com' }
+            : { passcode, email: staffLoginEmail.trim() }
+          : { passcode, role: 'store_manager', email: staffLoginEmail.trim() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -197,6 +201,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
         setRequiresClaim(false);
         setPasscode('');
         setConfirmPasscode('');
+        setBootstrapPasscode('');
         setStaffLoginEmail('');
       }
     } catch {
@@ -245,47 +250,40 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
                 Private Operations Access
               </p>
               <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                {requiresClaim ? 'Claim SM MART Admin Access' : 'SM MART Staff & Admin Portal'}
+                {requiresClaim ? 'Claim SM MART Admin Access' : 'Twinsoftlab Platform Admin Portal'}
               </h1>
               <p className="text-xs text-zinc-500 mt-0.5">
                 {requiresClaim
                   ? 'First-time setup: create a secure admin passcode (min. 6 characters).'
-                  : 'Sign in with your store passcode and staff role.'}
+                  : 'Authorized platform-owner sign-in only.'}
               </p>
             </div>
           </div>
 
           <form onSubmit={handleClaimOrLogin} className="space-y-4 text-sm">
-            {!requiresClaim && (
+            {requiresClaim && loginMode === 'platform' && (
+              <div>
+                <label htmlFor="platform-bootstrap-passcode" className="block text-xs font-semibold mb-1">Existing SM MART Admin Passcode (one-time verification) *</label>
+                <input id="platform-bootstrap-passcode" type="password" required minLength={6} value={bootstrapPasscode} onChange={(e) => setBootstrapPasscode(e.target.value)} className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700" />
+                <p className="text-[11px] text-zinc-500 mt-1">Used only to verify ownership before creating the separate Twinsoftlab account.</p>
+              </div>
+            )}
+            {(!requiresClaim || loginMode === 'platform') && (
               <>
-                <div>
-                  <label htmlFor="admin-role" className="block text-xs font-semibold mb-1">
-                    Staff Role
-                  </label>
-                  <select
-                    id="admin-role"
-                    value={selectedRole}
-                    onChange={(e) => setSelectedRole(e.target.value as StaffRole)}
-                    className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
-                  >
-                    <option value="super_admin">Super Admin (Owner)</option>
-                    <option value="store_manager">Store Manager</option>
-                    <option value="inventory_clerk">Inventory Clerk</option>
-                    <option value="picker_packer">Order Operator (Picker / Packer)</option>
-                    <option value="rider">Haroonabad Rider</option>
-                  </select>
-                </div>
+
 
                 <div>
                   <label htmlFor="admin-staff-email" className="block text-xs font-semibold mb-1">
-                    Staff Email (Optional for Custom Staff Passcode)
+                    {loginMode === 'platform' ? 'Platform Admin Email' : 'Registered Store Staff Email'}
                   </label>
                   <input
                     id="admin-staff-email"
                     type="email"
-                    value={staffLoginEmail}
+                    value={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : staffLoginEmail}
                     onChange={(e) => setStaffLoginEmail(e.target.value)}
-                    placeholder="Leave blank for role login"
+                    readOnly={loginMode === 'platform'}
+                    placeholder={loginMode === 'platform' ? 'twinsoftlab@gmail.com' : 'Your registered staff email'}
+                    required
                     className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
                   />
                 </div>
@@ -294,16 +292,16 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
 
             <div>
               <label htmlFor="admin-passcode" className="block text-xs font-semibold mb-1">
-                {requiresClaim ? 'New Admin Passcode *' : 'Staff / Admin Passcode *'}
+                {requiresClaim ? 'New Platform Admin Passcode *' : loginMode === 'platform' ? 'Platform Admin Passcode *' : 'Personal Staff Passcode *'}
               </label>
               <input
                 id="admin-passcode"
                 type="password"
                 required
-                minLength={6}
+                minLength={requiresClaim && loginMode === 'platform' ? 10 : 6}
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Minimum 6 characters"
+                placeholder={requiresClaim && loginMode === 'platform' ? 'Minimum 10 characters' : 'Minimum 6 characters'}
                 className="w-full h-10 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700"
               />
             </div>
@@ -339,7 +337,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (path: string) => v
                 ? 'Authenticating...'
                 : requiresClaim
                   ? 'Set Admin Passcode & Enter Dashboard'
-                  : 'Sign In to Dashboard'}
+                  : 'Sign In to Platform'}
             </button>
           </form>
 

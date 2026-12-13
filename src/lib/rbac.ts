@@ -16,7 +16,8 @@ export const RBAC_MODULES: { id: RbacModuleId; label: string; description: strin
   { id: 'banners', label: 'Deals / Banners', description: 'Coupons, price-drop deals, banners, and promo modal' },
   { id: 'settings', label: 'Store Settings', description: 'Store hours, closure controls, and payments' },
   { id: 'reports', label: 'Reports', description: 'Sales, inventory valuation, and CSV/PDF exports' },
-  { id: 'roles', label: 'Roles & Permissions', description: 'Staff accounts and RBAC access control' },
+  { id: 'roles', label: 'Roles & Permissions', description: 'Platform role and permission controls' },
+  { id: 'staff', label: 'Staff Management', description: 'Store staff accounts and daily access' },
 ];
 
 export const RBAC_ACTIONS: { id: RbacAction; label: string }[] = [
@@ -32,15 +33,15 @@ export const STAFF_ROLE_METADATA: Record<
   { label: string; shortLabel: string; description: string; isLocked?: boolean }
 > = {
   super_admin: {
-    label: 'Super Admin (Owner)',
-    shortLabel: 'Super Admin',
-    description: '100% unrestricted access across every module and staff permission. Locked against lockout.',
+    label: 'Platform Super Admin (Twinsoftlab)',
+    shortLabel: 'Platform Super Admin',
+    description: 'Twinsoftlab platform owner. Full platform control; protected from client-side changes.',
     isLocked: true,
   },
   store_manager: {
-    label: 'Store Manager',
-    shortLabel: 'Store Manager',
-    description: 'Manages daily storefront, catalog, orders, Haroonabad zones, banners, and reports.',
+    label: 'Store Admin (SM MART Client)',
+    shortLabel: 'Store Admin',
+    description: 'Client-facing daily store management: products, stock, orders, customers, banners, staff, and store reports.',
   },
   inventory_clerk: {
     label: 'Inventory Clerk',
@@ -113,7 +114,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     banners: { view: true, create: true, edit: true, delete: true, update_order_status: false },
     settings: { view: true, create: true, edit: true, delete: false, update_order_status: false },
     reports: { view: true, create: false, edit: false, delete: false, update_order_status: false },
-    roles: { view: true, create: false, edit: false, delete: false, update_order_status: false },
+    roles: { view: false, create: false, edit: false, delete: false, update_order_status: false },
+    staff: { view: true, create: true, edit: true, delete: true, update_order_status: false },
   }),
   inventory_clerk: buildRoleSet({
     dashboard: { view: true },
@@ -218,7 +220,7 @@ export const ADMIN_TAB_TO_RBAC_MODULE: Record<string, RbacModuleId> = {
   reviews: 'customers',
   banners: 'banners',
   reports: 'reports',
-  staff: 'roles',
+  staff: 'staff',
   roles: 'roles',
   settings: 'settings',
 };

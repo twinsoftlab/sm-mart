@@ -458,7 +458,8 @@ export type RbacModuleId =
   | 'banners'
   | 'settings'
   | 'reports'
-  | 'roles';
+  | 'roles'
+  | 'staff';
 
 export type RbacAction =
   | 'view'

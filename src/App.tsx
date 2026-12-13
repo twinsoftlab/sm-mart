@@ -129,8 +129,11 @@ export default function App() {
     if (p === '/terms') return <InfoPages page="terms" />;
     if (p === '/refund-policy') return <InfoPages page="refund" />;
 
+    if (p === '/platform-admin' || p.startsWith('/platform-admin/')) {
+      return <AdminDashboard onNavigate={navigate} initialLoginMode="platform" />;
+    }
     if (p === '/admin' || p.startsWith('/admin/')) {
-      return <AdminDashboard onNavigate={navigate} />;
+      return <AdminDashboard onNavigate={navigate} initialLoginMode="store" />;
     }
     if (p === '/rider' || p.startsWith('/rider/')) {
       return <RiderPortal onNavigate={navigate} />;

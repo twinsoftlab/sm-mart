@@ -29,6 +29,7 @@ import {
   setClaimedAdminHash,
 } from '../repositories/userRepo.ts';
 import { StaffRole } from '../../lib/types.ts';
+import { dbQuery } from '../db.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -122,6 +123,15 @@ async function verifyFirebaseIdToken(idToken: string): Promise<{
   };
 }
 
+type PlatformOwnerConfig = { email: string; name: string; hash: string; salt: string };
+
+async function getPlatformOwnerConfig(): Promise<PlatformOwnerConfig | null> {
+  const result = await dbQuery<{ value: PlatformOwnerConfig }>(
+    "SELECT value FROM admin_config WHERE key = 'platform_owner' LIMIT 1"
+  );
+  return result.rows[0]?.value || null;
+}
+
 export function createAuthRouter(): Router {
   const router = Router();
 
@@ -154,6 +164,126 @@ export function createAuthRouter(): Router {
   router.post('/logout', (req, res) => {
     clearSessionCookie(req, res);
     res.json({ ok: true });
+  });
+
+  router.get('/platform/status', async (_req, res, next) => {
+    try {
+      const owner = await getPlatformOwnerConfig();
+      res.json({ requiresInitialClaim: !owner, ownerEmail: owner?.email || 'twinsoftlab@gmail.com' });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/platform/setup', async (req, res, next) => {
+    try {
+      const schema = z.object({
+        bootstrapPasscode: z.string().min(6).max(128),
+        passcode: z.string().min(10, 'Use at least 10 characters for the platform passcode.').max(128),
+        email: z.string().trim().email().max(180).transform((v) => v.toLowerCase()),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid platform setup details.' });
+      }
+      const existing = await getPlatformOwnerConfig();
+      if (existing) return res.status(409).json({ error: 'Twinsoftlab platform owner is already configured.' });
+
+      const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+      const claimed = await getClaimedAdminHash();
+      const bootstrapValid = envPasscode
+        ? timingSafeCompareText(parsed.data.bootstrapPasscode, envPasscode)
+        : Boolean(claimed && verifyPassword(parsed.data.bootstrapPasscode, claimed.hash, claimed.salt));
+      if (!bootstrapValid) {
+        return res.status(401).json({ error: 'Existing administrator passcode is incorrect. Platform owner setup was not changed.' });
+      }
+      if (parsed.data.email !== 'twinsoftlab@gmail.com') {
+        return res.status(400).json({ error: 'Use the authorized Twinsoftlab company email address.' });
+      }
+
+      const { hash, salt } = hashPassword(parsed.data.passcode);
+      const owner: PlatformOwnerConfig = {
+        email: parsed.data.email,
+        name: 'Twinsoftlab Platform Admin',
+        hash,
+        salt,
+      };
+      await dbQuery(
+        "INSERT INTO admin_config (key, value, updated_at) VALUES ('platform_owner', $1::jsonb, NOW()) ON CONFLICT (key) DO NOTHING",
+        [JSON.stringify(owner)]
+      );
+      const saved = await getPlatformOwnerConfig();
+      if (!saved) return res.status(500).json({ error: 'Platform owner setup could not be saved. Please retry.' });
+
+      const token = signToken({
+        userId: 'twinsoftlab_platform_owner',
+        email: saved.email,
+        name: saved.name,
+        role: 'super_admin',
+      });
+      setSessionCookie(req, res, token);
+      await writeAuditLog({
+        actorId: 'twinsoftlab_platform_owner',
+        actorEmail: saved.email,
+        actorRole: 'super_admin',
+        action: 'platform_owner_initial_setup',
+        entityType: 'platform_admin',
+        entityId: 'twinsoftlab_platform_owner',
+        ipAddress: getClientIp(req),
+      });
+      return res.json({
+        token,
+        user: { id: 'twinsoftlab_platform_owner', name: saved.name, email: saved.email, role: 'super_admin' },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/platform/login', async (req, res, next) => {
+    try {
+      const ip = getClientIp(req);
+      const rateKey = `platform_login:${ip}`;
+      const rateCheck = await checkLoginRateLimit(rateKey);
+      if (!rateCheck.allowed) {
+        return res.status(429).json({ error: `Too many failed attempts. Try again in ${Math.ceil((rateCheck.retryAfterSeconds || 900) / 60)} minute(s).` });
+      }
+      const schema = z.object({
+        email: z.string().trim().email().max(180).transform((v) => v.toLowerCase()),
+        passcode: z.string().min(1).max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Enter your Twinsoftlab email and platform passcode.' });
+
+      const owner = await getPlatformOwnerConfig();
+      if (!owner || parsed.data.email !== owner.email || !verifyPassword(parsed.data.passcode, owner.hash, owner.salt)) {
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Invalid Twinsoftlab platform credentials.' });
+      }
+      await clearLoginRateLimit(rateKey);
+      const token = signToken({
+        userId: 'twinsoftlab_platform_owner',
+        email: owner.email,
+        name: owner.name,
+        role: 'super_admin',
+      });
+      setSessionCookie(req, res, token);
+      await writeAuditLog({
+        actorId: 'twinsoftlab_platform_owner',
+        actorEmail: owner.email,
+        actorRole: 'super_admin',
+        action: 'platform_admin_login',
+        entityType: 'platform_admin',
+        entityId: 'twinsoftlab_platform_owner',
+        ipAddress: ip,
+      });
+      return res.json({
+        token,
+        user: { id: 'twinsoftlab_platform_owner', name: owner.name, email: owner.email, role: 'super_admin' },
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/admin/status', async (_req, res, next) => {
@@ -246,6 +376,9 @@ export function createAuthRouter(): Router {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid admin login request.' });
       }
+      if (parsed.data.role === 'super_admin' && await getPlatformOwnerConfig()) {
+        return res.status(403).json({ error: 'Use the private Twinsoftlab Platform Admin login.' });
+      }
       const passcode = parsed.data.passcode;
       const requestedEmail = parsed.data.email?.trim().toLowerCase();
       let safeRole: StaffRole = parsed.data.role;
@@ -257,8 +390,12 @@ export function createAuthRouter(): Router {
         ? await findStaffByEmailWithPasscode(requestedEmail)
         : null;
 
-      if (matchedStaff && matchedStaff.passcode_hash && matchedStaff.passcode_salt) {
-        if (verifyPassword(passcode, matchedStaff.passcode_hash, matchedStaff.passcode_salt)) {
+      if (matchedStaff) {
+        if (
+          matchedStaff.passcode_hash &&
+          matchedStaff.passcode_salt &&
+          verifyPassword(passcode, matchedStaff.passcode_hash, matchedStaff.passcode_salt)
+        ) {
           await clearLoginRateLimit(rateKey);
           const token = signToken({
             userId: matchedStaff.id,
@@ -286,6 +423,13 @@ export function createAuthRouter(): Router {
             },
           });
         }
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Invalid personal staff passcode.' });
+      }
+
+      if (!matchedStaff && parsed.data.role !== 'super_admin') {
+        await recordFailedLogin(rateKey);
+        return res.status(401).json({ error: 'Store staff must sign in with their registered email and personal passcode.' });
       }
 
       const envPasscode = process.env.ADMIN_PASSCODE?.trim();
