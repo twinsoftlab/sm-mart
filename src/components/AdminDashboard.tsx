@@ -96,6 +96,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const {
     sessionUser,
     authToken,
+    authReady,
     setSessionAuth,
     refreshAdminData,
     logout,
@@ -257,6 +258,19 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
       setAiLoading(false);
     }
   };
+
+  // Do not flash the login form while the HTTP-only session cookie is
+  // being restored after a full page refresh.
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950">
+        <div className="flex items-center gap-3 text-sm text-zinc-500">
+          <span className="h-5 w-5 rounded-full border-2 border-zinc-300 border-t-[#0B7FA3] animate-spin" />
+          Restoring secure session...
+        </div>
+      </div>
+    );
+  }
 
   if (!isStaffAuthed) {
     return (
