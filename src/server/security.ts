@@ -210,9 +210,21 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
 }
 
 export function requireStaff(roles?: StaffRole[]) {
-  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
     if (!req.session || req.session.role === 'customer') {
       return res.status(403).json({ error: 'Staff or Administrator permission required.' });
+    }
+    if (req.session.userId === 'smmart_store_owner') {
+      try {
+        const owner = await dbQuery<{ value: { active?: boolean } }>(
+          "SELECT value FROM admin_config WHERE key = 'store_owner' LIMIT 1
+        );
+        if (!owner.rows[0]?.value || owner.rows[0].value.active === false) {
+          return res.status(403).json({ error: 'Store Owner access has been suspended by Twinsoftlab Platform Admin.' });
+        }
+      } catch (err) {
+        return next(err);
+      }
     }
     if (roles && !roles.includes(req.session.role as StaffRole) && req.session.role !== 'super_admin') {
       return res.status(403).json({ error: 'Insufficient role permission for this action.' });
