@@ -217,7 +217,7 @@ export function requireStaff(roles?: StaffRole[]) {
     if (req.session.userId === 'smmart_store_owner') {
       try {
         const owner = await dbQuery<{ value: { active?: boolean } }>(
-          "SELECT value FROM admin_config WHERE key = 'store_owner' LIMIT 1
+          "SELECT value FROM admin_config WHERE key = 'store_owner' LIMIT 1"
         );
         if (!owner.rows[0]?.value || owner.rows[0].value.active === false) {
           return res.status(403).json({ error: 'Store Owner access has been suspended by Twinsoftlab Platform Admin.' });
