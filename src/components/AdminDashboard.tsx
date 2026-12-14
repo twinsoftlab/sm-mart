@@ -547,6 +547,15 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
             </button>
             <button
               type="button"
+              onClick={() => window.location.reload()}
+              className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title="Reload this page and restore the active admin session"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh Page</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('/rider')}
               className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
             >
