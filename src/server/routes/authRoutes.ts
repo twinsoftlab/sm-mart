@@ -140,6 +140,13 @@ export function createAuthRouter(): Router {
       if (!req.session) {
         return res.json({ user: null });
       }
+      if (req.session.userId === 'smmart_store_owner') {
+        const owner = await getStoreOwnerConfig();
+        if (!owner || owner.active === false) {
+          clearSessionCookie(req, res);
+          return res.json({ user: null });
+        }
+      }
       const user = await findUserById(req.session.userId);
       const loyalty =
         req.session.role === 'customer'
@@ -305,7 +312,7 @@ export function createAuthRouter(): Router {
   router.get('/store/status', async (_req, res, next) => {
     try {
       const owner = await getStoreOwnerConfig();
-      res.json({ requiresInitialSetup: !owner, username: owner?.username || 'storeowner' });
+      res.json({ requiresInitialSetup: !owner, username: owner?.username || 'storeowner', active: owner?.active !== false });
     } catch (err) { next(err); }
   });
 
@@ -333,6 +340,35 @@ export function createAuthRouter(): Router {
       if (!saved) return res.status(500).json({ error: 'Store Owner account could not be saved.' });
       await writeAuditLog({ actorId: req.session.userId, actorEmail: req.session.email, actorRole: 'super_admin', action: 'store_owner_initial_setup', entityType: 'store_owner', entityId: saved.username, ipAddress: getClientIp(req) });
       return res.json({ ok: true, username: saved.username });
+    } catch (err) { next(err); }
+  });
+
+  // Platform owner can suspend or restore Store Owner access without deleting store data.
+  router.post('/store/access', async (req: AuthedRequest, res, next) => {
+    try {
+      if (!req.session || req.session.role !== 'super_admin' || req.session.userId !== 'twinsoftlab_platform_owner') {
+        return res.status(403).json({ error: 'Only Twinsoftlab Platform Admin can change Store Owner access.' });
+      }
+      const parsed = z.object({ active: z.boolean() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Choose a valid Store Owner access state.' });
+      const owner = await getStoreOwnerConfig();
+      if (!owner) return res.status(404).json({ error: 'Store Owner account has not been created yet.' });
+      const updated = { ...owner, active: parsed.data.active };
+      await dbQuery(
+        "UPDATE admin_config SET value = $1::jsonb, updated_at = NOW() WHERE key = 'store_owner'",
+        [JSON.stringify(updated)]
+      );
+      await writeAuditLog({
+        actorId: req.session.userId,
+        actorEmail: req.session.email,
+        actorRole: 'super_admin',
+        action: parsed.data.active ? 'store_owner_access_restored' : 'store_reclaimed_from_owner',
+        entityType: 'store_owner',
+        entityId: owner.username,
+        details: { active: parsed.data.active },
+        ipAddress: getClientIp(req),
+      });
+      return res.json({ ok: true, active: parsed.data.active, message: parsed.data.active ? 'Store Owner access restored.' : 'Store reclaimed. Store Owner access has been suspended.' });
     } catch (err) { next(err); }
   });
 
