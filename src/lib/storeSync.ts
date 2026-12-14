@@ -290,7 +290,6 @@ export const useSmMartStore = create<SmMartState>((set, get) => ({
             if (!fbUser) {
               set((s) => ({
                 firebaseUser: null,
-                authReady: true,
                 sessionUser: s.sessionUser?.isFirebaseUser ? null : s.sessionUser,
                 authToken: s.sessionUser?.isFirebaseUser ? null : s.authToken,
                 loyaltyAccount: s.sessionUser?.isFirebaseUser ? null : s.loyaltyAccount,
@@ -307,7 +306,7 @@ export const useSmMartStore = create<SmMartState>((set, get) => ({
               role: isAdminEmail ? 'super_admin' : 'customer',
               isFirebaseUser: true,
             };
-            set({ firebaseUser: fbUser, sessionUser: userObj, authReady: true });
+            set({ firebaseUser: fbUser, sessionUser: userObj });
 
             try {
               const idToken = await fbUser.getIdToken();
@@ -332,7 +331,7 @@ export const useSmMartStore = create<SmMartState>((set, get) => ({
             }
           });
         } catch {
-          set({ authReady: true });
+          // Cookie-session restoration below determines when auth is ready.
         }
       }
 
