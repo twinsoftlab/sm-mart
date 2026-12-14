@@ -145,17 +145,24 @@ export function createAuthRouter(): Router {
         req.session.role === 'customer'
           ? await getOrCreateLoyaltyAccount(req.session.userId)
           : null;
-      return res.json({
-        user: {
-          id: req.session.userId,
-          name: user?.name || req.session.name,
-          email: user?.email || req.session.email,
-          whatsapp: user?.whatsapp || '',
-          role: req.session.role,
-          isFirebaseUser: user?.authProvider === 'google',
-        },
-        loyalty,
+      const restoredUser = {
+        id: req.session.userId,
+        name: user?.name || req.session.name,
+        email: user?.email || req.session.email,
+        whatsapp: user?.whatsapp || '',
+        role: req.session.role,
+        isFirebaseUser: user?.authProvider === 'google',
+      };
+      // Re-issue the in-memory API token from the authenticated HTTP-only cookie.
+      // This keeps admin tools working after a full page reload without asking for a password again.
+      const token = signToken({
+        userId: restoredUser.id,
+        email: restoredUser.email,
+        name: restoredUser.name,
+        role: restoredUser.role,
       });
+      setSessionCookie(req, res, token);
+      return res.json({ token, user: restoredUser, loyalty });
     } catch (err) {
       next(err);
     }
