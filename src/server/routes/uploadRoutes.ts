@@ -7,6 +7,7 @@ import {
   extractCloudinaryPublicId,
   generateSignedUploadParams,
   isCloudinaryConfigured,
+  verifyCloudinaryCredentials,
   MediaEntityType,
   CloudinaryResourceType,
 } from '../cloudinary.ts';
@@ -24,10 +25,13 @@ import { StaffRole } from '../../lib/types.ts';
 export function createUploadRouter(): Router {
   const router = Router();
 
-  router.get('/status', requireStaff(), (_req, res) => {
-    res.json({
-      configured: isCloudinaryConfigured(),
-    });
+  router.get('/status', requireStaff(), async (_req, res, next) => {
+    try {
+      const status = await verifyCloudinaryCredentials();
+      res.status(status.authenticated ? 200 : status.configured ? 503 : 503).json(status);
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/signature', requireStaff(), async (req: AuthedRequest, res, next) => {
