@@ -95,8 +95,10 @@ export function createUploadRouter(): Router {
         return res.status(400).json({ error: 'Invalid media metadata payload.' });
       }
       const d = parsed.data;
-      // Dynamic-folder Cloudinary accounts may return a bare public_id.
-      // The folder is still fixed by the entity type and the URL must be from this cloud.
+      // The client-provided folder/public_id shape varies between Cloudinary
+      // fixed-folder and dynamic-folder accounts. Trust only the entity type
+      // selected by this API, store its canonical folder, and validate that
+      // the asset URL belongs to this Cloudinary cloud and upload resource.
       const expectedFolderByEntity: Record<string, string> = {
         product: 'sm-mart/products',
         category: 'sm-mart/categories',
@@ -105,19 +107,19 @@ export function createUploadRouter(): Router {
       };
       const expectedFolder = expectedFolderByEntity[d.entityType];
       const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+      const safePublicId = /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(d.publicId);
       let validCloudinaryUrl = false;
       try {
         const parsedUrl = new URL(d.secureUrl);
         const expectedPath = `/${cloudName}/${d.resourceType}/upload/`;
-        validCloudinaryUrl = parsedUrl.protocol === 'https:' &&
+        validCloudinaryUrl = Boolean(cloudName) &&
+          parsedUrl.protocol === 'https:' &&
           parsedUrl.hostname === 'res.cloudinary.com' &&
-          Boolean(cloudName) && parsedUrl.pathname.includes(expectedPath);
+          parsedUrl.pathname.startsWith(expectedPath);
       } catch {
         validCloudinaryUrl = false;
       }
-      const isExpectedFolderPublicId = d.publicId.startsWith(`${expectedFolder}/`);
-      const isDynamicFolderPublicId = !d.publicId.includes('/') && /^[a-zA-Z0-9_-]+$/.test(d.publicId);
-      if (d.folder !== expectedFolder || (!isExpectedFolderPublicId && !isDynamicFolderPublicId) || !validCloudinaryUrl) {
+      if (!safePublicId || !validCloudinaryUrl) {
         return res.status(400).json({ error: 'Invalid Cloudinary asset folder scope.' });
       }
 
@@ -134,7 +136,7 @@ export function createUploadRouter(): Router {
           `med_${crypto.randomUUID().slice(0, 10)}`,
           d.publicId,
           d.secureUrl,
-          d.folder,
+          expectedFolder,
           d.entityType,
           d.entityId ?? null,
           d.format ?? null,
