@@ -28,6 +28,9 @@ function configureCloudinary() {
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
     api_key: process.env.CLOUDINARY_API_KEY?.trim(),
     api_secret: process.env.CLOUDINARY_API_SECRET?.trim(),
+    // Cloudinary environments can enforce SHA-256 signatures; use it explicitly
+    // so signed browser uploads are compatible with SHA-256-only account settings.
+    signature_algorithm: 'sha256',
     secure: true,
   });
 }
