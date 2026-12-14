@@ -15,6 +15,15 @@ const FOLDER_BY_ENTITY: Record<MediaEntityType, string> = {
   promo: 'sm-mart/promos',
 };
 
+function configureCloudinary(): void {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
+    api_key: process.env.CLOUDINARY_API_KEY?.trim(),
+    api_secret: process.env.CLOUDINARY_API_SECRET?.trim(),
+    signature_algorithm: 'sha256',
+  });
+}
+
 export function isCloudinaryConfigured(): boolean {
   return Boolean(
     process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
@@ -41,8 +50,6 @@ export async function verifyCloudinaryCredentials(): Promise<{
     return { configured: false, authenticated: false, message: 'One or more Cloudinary environment variables are missing.' };
   }
 
-  // Use Cloudinary's documented Admin API ping directly so we can distinguish
-  // credential rejection (401/403) from a network/DNS/TLS failure.
   const auth = Buffer.from(`${apiKey}:${apiSecret}`, 'utf8').toString('base64');
   const url = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/ping`;
   try {
@@ -112,6 +119,7 @@ export async function verifyCloudinaryCredentials(): Promise<{
     };
   }
 }
+
 export function generateSignedUploadParams(entityType: MediaEntityType, entityId?: string, resourceType: CloudinaryResourceType = 'image') {
   if (!isCloudinaryConfigured()) {
     throw new Error(
@@ -164,7 +172,6 @@ export async function deleteCloudinaryAsset(publicId: string, resourceType: Clou
   if (!publicId || !isCloudinaryConfigured()) {
     return { deleted: false, result: 'not_configured_or_empty' };
   }
-  // Only allow deleting assets inside sm-mart/ folder
   if (!publicId.startsWith('sm-mart/')) {
     throw new Error('Invalid Cloudinary public_id scope.');
   }
@@ -183,8 +190,7 @@ export function extractCloudinaryPublicId(url: string, resourceType: CloudinaryR
   try {
     const parsed = new URL(url);
     if (!parsed.hostname.endsWith('cloudinary.com')) return null;
-    // Pattern: /<cloud>/image/upload/(v1234/)?(<public_id>).<ext>
-    const match = parsed.pathname.match(new RegExp('/' + resourceType + '/upload/(?:v\\d+/)?(.+?)\\.[a-zA-Z0-9]+$'));
+    const match = parsed.pathname.match(new RegExp('/' + resourceType + '/upload/(?:v\\\\d+/)?(.+?)\\\\.[a-zA-Z0-9]+$'));
     if (!match || !match[1]) return null;
     const candidate = decodeURIComponent(match[1]);
     return candidate.startsWith('sm-mart/') ? candidate : null;
