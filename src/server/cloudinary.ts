@@ -23,6 +23,44 @@ export function isCloudinaryConfigured(): boolean {
   );
 }
 
+/**
+ * Verify the configured Cloudinary API key/secret against Cloudinary itself.
+ * Returns no credentials or signature material to the caller.
+ */
+export async function verifyCloudinaryCredentials(): Promise<{
+  configured: boolean;
+  authenticated: boolean;
+  status?: string;
+  httpCode?: number;
+  message?: string;
+}> {
+  if (!isCloudinaryConfigured()) {
+    return { configured: false, authenticated: false, message: 'Cloudinary environment variables are missing.' };
+  }
+  configureCloudinary();
+  try {
+    const result = await cloudinary.api.ping();
+    const authenticated = result?.status === 'ok';
+    return {
+      configured: true,
+      authenticated,
+      status: typeof result?.status === 'string' ? result.status : undefined,
+      message: authenticated ? 'Cloudinary credentials verified.' : 'Cloudinary API did not return OK.',
+    };
+  } catch (error) {
+    const err = error as { http_code?: number; message?: string };
+    const httpCode = typeof err.http_code === 'number' ? err.http_code : undefined;
+    return {
+      configured: true,
+      authenticated: false,
+      httpCode,
+      message: httpCode === 401 || httpCode === 403
+        ? 'Cloudinary rejected the API key/secret pair. Re-copy all three values from the same Cloudinary product environment.'
+        : 'Cloudinary API verification failed. Check network access and Cloudinary service status.',
+    };
+  }
+}
+
 function configureCloudinary() {
   cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
