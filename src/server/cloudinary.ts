@@ -172,7 +172,9 @@ export async function deleteCloudinaryAsset(publicId: string, resourceType: Clou
   if (!publicId || !isCloudinaryConfigured()) {
     return { deleted: false, result: 'not_configured_or_empty' };
   }
-  if (!publicId.startsWith('sm-mart/')) {
+  // Dynamic-folder accounts can return a bare public_id. The upload route
+  // validates the registered asset folder before allowing deletion.
+  if (!publicId.startsWith('sm-mart/') && !/^[a-zA-Z0-9_-]+$/.test(publicId)) {
     throw new Error('Invalid Cloudinary public_id scope.');
   }
   configureCloudinary();
