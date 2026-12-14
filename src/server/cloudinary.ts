@@ -34,45 +34,84 @@ export async function verifyCloudinaryCredentials(): Promise<{
   httpCode?: number;
   message?: string;
 }> {
-  if (!isCloudinaryConfigured()) {
-    return { configured: false, authenticated: false, message: 'Cloudinary environment variables are missing.' };
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim() || '';
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim() || '';
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim() || '';
+  if (!cloudName || !apiKey || !apiSecret) {
+    return { configured: false, authenticated: false, message: 'One or more Cloudinary environment variables are missing.' };
   }
-  configureCloudinary();
+
+  // Use Cloudinary's documented Admin API ping directly so we can distinguish
+  // credential rejection (401/403) from a network/DNS/TLS failure.
+  const auth = Buffer.from(`${apiKey}:${apiSecret}`, 'utf8').toString('base64');
+  const url = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/ping`;
   try {
-    const result = await cloudinary.api.ping();
-    const authenticated = result?.status === 'ok';
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    const raw = await response.text();
+    let body: { status?: string; error?: { message?: string } } = {};
+    try {
+      body = JSON.parse(raw) as typeof body;
+    } catch {
+      // Do not return an HTML body; it can contain infrastructure details.
+    }
+
+    if (response.status === 401) {
+      return {
+        configured: true,
+        authenticated: false,
+        httpCode: 401,
+        message: 'Cloudinary rejected the API Key/Secret pair. Copy the API Key and API Secret again from the same Cloudinary product environment, and confirm the Cloud Name belongs to it.',
+      };
+    }
+    if (response.status === 403) {
+      return {
+        configured: true,
+        authenticated: false,
+        httpCode: 403,
+        message: 'Cloudinary recognized the request but denied API access. Check the API key permissions and product environment.',
+      };
+    }
+    if (!response.ok) {
+      return {
+        configured: true,
+        authenticated: false,
+        httpCode: response.status,
+        message: body.error?.message || `Cloudinary Admin API returned HTTP ${response.status}.`,
+      };
+    }
+
+    const authenticated = body.status === 'ok';
     return {
       configured: true,
       authenticated,
-      status: typeof result?.status === 'string' ? result.status : undefined,
-      message: authenticated ? 'Cloudinary credentials verified.' : 'Cloudinary API did not return OK.',
+      status: body.status,
+      httpCode: response.status,
+      message: authenticated ? 'Cloudinary credentials verified.' : 'Cloudinary ping responded, but did not return status=ok.',
     };
   } catch (error) {
-    const err = error as { http_code?: number; message?: string };
-    const httpCode = typeof err.http_code === 'number' ? err.http_code : undefined;
+    const err = error as { name?: string; cause?: { code?: string }; code?: string };
+    const code = err.cause?.code || err.code || '';
+    const name = err.name || 'Error';
+    const isTimeout = name === 'TimeoutError' || name === 'AbortError' || code === 'ETIMEDOUT';
+    const isDns = code === 'ENOTFOUND' || code === 'EAI_AGAIN';
     return {
       configured: true,
       authenticated: false,
-      httpCode,
-      message: httpCode === 401 || httpCode === 403
-        ? 'Cloudinary rejected the API key/secret pair. Re-copy all three values from the same Cloudinary product environment.'
-        : 'Cloudinary API verification failed. Check network access and Cloudinary service status.',
+      message: isTimeout
+        ? 'Connection to Cloudinary timed out from Vercel.'
+        : isDns
+          ? 'Vercel could not resolve the Cloudinary API hostname (DNS error).'
+          : `Could not reach Cloudinary Admin API (${name}${code ? `, ${code}` : ''}).`,
     };
   }
 }
-
-function configureCloudinary() {
-  cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
-    api_key: process.env.CLOUDINARY_API_KEY?.trim(),
-    api_secret: process.env.CLOUDINARY_API_SECRET?.trim(),
-    // Cloudinary environments can enforce SHA-256 signatures; use it explicitly
-    // so signed browser uploads are compatible with SHA-256-only account settings.
-    signature_algorithm: 'sha256',
-    secure: true,
-  });
-}
-
 export function generateSignedUploadParams(entityType: MediaEntityType, entityId?: string, resourceType: CloudinaryResourceType = 'image') {
   if (!isCloudinaryConfigured()) {
     throw new Error(
