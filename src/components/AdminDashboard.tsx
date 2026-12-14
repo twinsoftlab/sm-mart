@@ -121,6 +121,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [storeOwnerExists, setStoreOwnerExists] = React.useState<boolean | null>(null);
+  const [storeOwnerActive, setStoreOwnerActive] = React.useState(true);
   const [storeOwnerUsername, setStoreOwnerUsername] = React.useState('storeowner');
   const [storeOwnerPassword, setStoreOwnerPassword] = React.useState('');
   const [storeOwnerPasswordConfirm, setStoreOwnerPasswordConfirm] = React.useState('');
@@ -165,6 +166,7 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
       .then((r) => r.json())
       .then((d) => {
         setStoreOwnerExists(!Boolean(d.requiresInitialSetup));
+        setStoreOwnerActive(d.active !== false);
         setStoreOwnerUsername(d.username || 'storeowner');
       })
       .catch(() => setStoreOwnerExists(null));
@@ -494,6 +496,43 @@ export function AdminDashboard({ onNavigate, initialLoginMode = 'store' }: { onN
                 <input type="password" value={storeOwnerPasswordConfirm} onChange={(e) => setStoreOwnerPasswordConfirm(e.target.value)} required minLength={10} className="w-full h-9 px-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs" />
                 <button type="submit" disabled={authLoading} className="w-full rounded-lg sm-brand-gradient text-white py-2 text-xs font-semibold disabled:opacity-60">{authLoading ? 'Creating...' : 'Create Store Owner Login'}</button>
               </>}
+              {storeOwnerExists && (
+                <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-700">
+                  <p className={`text-[11px] font-semibold ${storeOwnerActive ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {storeOwnerActive ? 'Store Owner access is active.' : 'Store Owner access is suspended. Store data is preserved.'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={async () => {
+                      const nextActive = !storeOwnerActive;
+                      const confirmed = window.confirm(nextActive
+                        ? 'Restore Store Owner login access?'
+                        : 'Reclaim this store now? Store Owner will lose dashboard access. Products, orders and customer data will remain safe.');
+                      if (!confirmed) return;
+                      setAuthLoading(true);
+                      setStoreOwnerMessage(null);
+                      try {
+                        const response = await fetch('/api/auth/store/access', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+                          body: JSON.stringify({ active: nextActive }),
+                        });
+                        const result = await response.json();
+                        if (!response.ok) setStoreOwnerMessage(result.error || 'Could not update Store Owner access.');
+                        else {
+                          setStoreOwnerActive(nextActive);
+                          setStoreOwnerMessage(result.message || 'Store Owner access updated.');
+                        }
+                      } catch { setStoreOwnerMessage('Network error while updating Store Owner access.'); }
+                      finally { setAuthLoading(false); }
+                    }}
+                    className={`w-full rounded-lg py-2 text-xs font-semibold text-white disabled:opacity-60 ${storeOwnerActive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+                  >
+                    {authLoading ? 'Please wait...' : storeOwnerActive ? 'Reclaim Store' : 'Restore Store Owner Access'}
+                  </button>
+                </div>
+              )}
               {storeOwnerMessage && <p className="text-[11px] text-zinc-600 dark:text-zinc-300">{storeOwnerMessage}</p>}
             </form>
           )}
