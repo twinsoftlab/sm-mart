@@ -375,6 +375,7 @@ export const useSmMartStore = create<SmMartState>((set, get) => ({
           if (meData.user) {
             set({
               sessionUser: meData.user,
+              authToken: typeof meData.token === 'string' ? meData.token : null,
               loyaltyAccount: meData.loyalty || null,
               authReady: true,
             });
