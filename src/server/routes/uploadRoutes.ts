@@ -95,7 +95,29 @@ export function createUploadRouter(): Router {
         return res.status(400).json({ error: 'Invalid media metadata payload.' });
       }
       const d = parsed.data;
-      if (!d.publicId.startsWith('sm-mart/') || !d.publicId.startsWith(d.folder.replace(/\/$/, '') + '/')) {
+      // Dynamic-folder Cloudinary accounts may return a bare public_id.
+      // The folder is still fixed by the entity type and the URL must be from this cloud.
+      const expectedFolderByEntity: Record<string, string> = {
+        product: 'sm-mart/products',
+        category: 'sm-mart/categories',
+        banner: 'sm-mart/banners',
+        promo: 'sm-mart/promos',
+      };
+      const expectedFolder = expectedFolderByEntity[d.entityType];
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+      let validCloudinaryUrl = false;
+      try {
+        const parsedUrl = new URL(d.secureUrl);
+        const expectedPath = `/${cloudName}/${d.resourceType}/upload/`;
+        validCloudinaryUrl = parsedUrl.protocol === 'https:' &&
+          parsedUrl.hostname === 'res.cloudinary.com' &&
+          Boolean(cloudName) && parsedUrl.pathname.includes(expectedPath);
+      } catch {
+        validCloudinaryUrl = false;
+      }
+      const isExpectedFolderPublicId = d.publicId.startsWith(`${expectedFolder}/`);
+      const isDynamicFolderPublicId = !d.publicId.includes('/') && /^[a-zA-Z0-9_-]+$/.test(d.publicId);
+      if (d.folder !== expectedFolder || (!isExpectedFolderPublicId && !isDynamicFolderPublicId) || !validCloudinaryUrl) {
         return res.status(400).json({ error: 'Invalid Cloudinary asset folder scope.' });
       }
 
